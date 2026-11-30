@@ -15,15 +15,40 @@
     color: var(--text); text-decoration: none; }
   a.card b { display: block; font-size: 1.1rem; color: var(--accent); }
   a.card span { color: var(--muted); font-size: .95rem; }
+  .qr-card { display: flex; gap: 16px; align-items: center; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 12px; padding: 16px; margin: 12px 0; }
+  .qr { flex: none; width: 168px; height: 168px; background: #fff; border-radius: 8px; padding: 8px; }
+  .qr svg { display: block; width: 100%; height: 100%; }
+  .qr-card b { display: block; font-size: 1.1rem; }
+  .qr-card span { color: var(--muted); font-size: .9rem; word-break: break-all; }
+  @media (max-width: 420px) { .qr-card { flex-direction: column; text-align: center; } }
 </style>
 </head>
 <body>
 <main>
   <h1>🦇 Brigade of Bats</h1>
   <p>Run an obstacle course blindfolded. A chest-mounted Android phone reads tags on mic stands and buzzes left and right haptic straps as you get close.</p>
+  <div class="qr-card">
+    <div class="qr" id="qr" role="img" aria-label="QR code linking to the hardware test page"></div>
+    <div><b>Scan with the phone</b><span>Opens the hardware test in Chrome on the phone you'll wear.<br><span id="qr-url"></span></span></div>
+  </div>
   <a class="card" href="test.html"><b>Hardware test →</b><span>Check the phone, the left/right straps, and tag distance readings.</span></a>
   <a class="card" href="tags.html"><b>Print stand tags →</b><span>One large tag per page, ready to clip to a mic stand.</span></a>
   <p style="font-size:.9rem">Needs Chrome on Android with Google Play Services for AR.</p>
 </main>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script>
+  // QR points at test.html on whatever host serves this page (GitHub Pages, a fork, etc.).
+  const url = new URL('test.html', location.href).href;
+  document.getElementById('qr-url').textContent = url;
+  try {
+    const qr = qrcode(0, 'M');
+    qr.addData(url);
+    qr.make();
+    document.getElementById('qr').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+  } catch (e) {
+    document.getElementById('qr').textContent = 'QR unavailable';
+  }
+</script>
 </body>
 </html>
