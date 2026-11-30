@@ -66,6 +66,8 @@
   .hud-buttons button { background: var(--hud-bg); }
   #thumb { position: fixed; right: 8px; bottom: 76px; width: 120px; border: 2px solid var(--accent); border-radius: 6px; display: none; image-rendering: pixelated; }
   #thumb.show { display: block; }
+  #map { position: fixed; left: 8px; bottom: 76px; width: 180px; height: 180px; background: var(--hud-bg); border-radius: 12px; }
+  .kind { font-size: .72rem; font-weight: 400; color: var(--muted); }
   #finish-banner:empty { display: none; }
   #finish-banner { font-size: 1.4rem; font-weight: 800; color: var(--ok); margin-bottom: 6px; }
 </style>
@@ -117,6 +119,7 @@
       <label class="check"><input type="checkbox" id="buzz-tags" checked> Buzz straps for nearby tags</label>
       <div class="row"><button class="primary" id="ar-start">Start AR tag test</button></div>
       <p class="note">Point the camera at a tag. You'll see its ID, distance and direction. Tags stay remembered after they leave the view, so walking around tests tracking too.</p>
+      <p class="note">🧱 Each tag is a wall of a set width (5c = 5 ft), centered on its stand and running along the tag's face. The map in the corner shows where the phone thinks each wall is; walk up close to a tag to sharpen its angle. Edit the sets in <code>js/course.js</code>.</p>
       <p class="note">🏁 Tag <b id="finish-id"></b> is the finish line: it guides you with a double-tap beacon and plays the celebration when you reach it. Change it in <code>js/haptics.js</code>.</p>
     </section>
   </div>
@@ -132,6 +135,7 @@
       </table>
     </div>
     <canvas id="thumb"></canvas>
+    <canvas id="map" title="Top-down map: you are the blue arrow, 1 m grid"></canvas>
     <div class="hud-buttons">
       <button id="hud-buzz">Buzz: on</button>
       <button id="hud-thumb">Camera view</button>
@@ -145,6 +149,7 @@
 import { Haptics, HAPTIC_SETTINGS, obstacleUrgency, finishBeacon } from './js/haptics.js';
 const FINISH = HAPTIC_SETTINGS.finish;
 import { locateTag, relativeToCamera } from './js/tagmath.js';
+import { tagInfo, wallEnds, closestPoint, FEET } from './js/course.js';
 
 const $ = (id) => document.getElementById(id);
 const haptics = new Haptics({ idlePulse: false });
@@ -392,24 +397,56 @@ function onDetections(e) {
   overlayMarkers = [];
   for (const m of markers) {
     const loc = locateTag(m.corners, f.W, f.H, f.proj, f.cam, sizeM);
-    const prev = tags.get(m.id);
-    if (!prev || now - prev.lastSeen > 2000) {
-      tags.set(m.id, { world: loc.world, lastSeen: now, hd: m.hd });
+    let t = tags.get(m.id);
+    if (!t || now - t.lastSeen > 2000) {
+      // New (or long unseen) tag. Until close-up readings arrive, assume the wall faces us:
+      // perpendicular to the line from the camera to the stand.
+      const vx = loc.world.x - f.cam[12], vz = loc.world.z - f.cam[14];
+      t = { world: { ...loc.world }, orient: { c: 0, s: 0 }, lastSeen: now, hd: m.hd };
+      addOrientation(t, { x: -vz, z: vx }, orientWeight(2.0));
+      tags.set(m.id, t);
     } else {
-      const k = 0.3;   // smoothing
-      prev.world.x += (loc.world.x - prev.world.x) * k;
-      prev.world.y += (loc.world.y - prev.world.y) * k;
-      prev.world.z += (loc.world.z - prev.world.z) * k;
-      prev.lastSeen = now; prev.hd = m.hd;
+      const k = 0.3;   // position smoothing
+      t.world.x += (loc.world.x - t.world.x) * k;
+      t.world.y += (loc.world.y - t.world.y) * k;
+      t.world.z += (loc.world.z - t.world.z) * k;
+      t.lastSeen = now; t.hd = m.hd;
     }
+    if (loc.axis) addOrientation(t, loc.axis, orientWeight(loc.range), 0.98);
     overlayMarkers.push({ id: m.id, corners: m.corners, W: f.W, H: f.H, range: loc.range });
   }
   drawOverlay();
 }
 
+// Wall direction: one reading is only trustworthy up close, so readings are averaged with
+// weight (1.5 m / distance)^4. A reading at 1.5 m counts ~16× more than one at 3 m.
+// Angles are averaged doubled (a wall at 10° is the same as one at 190°).
+function orientWeight(range) { return Math.min(1, (1.5 / Math.max(range, 0.3)) ** 4); }
+function addOrientation(t, axis, w, decay = 1) {
+  const th = Math.atan2(axis.z, axis.x);
+  t.orient.c = t.orient.c * decay + w * Math.cos(2 * th);
+  t.orient.s = t.orient.s * decay + w * Math.sin(2 * th);
+}
+function wallAxis(t) {
+  const th = Math.atan2(t.orient.s, t.orient.c) / 2;
+  return { x: Math.cos(th), z: Math.sin(th) };
+}
+
+// Everything the phone remembers, measured from where the phone is now. For a wall, distance
+// and direction are to the NEAREST POINT of the wall, so side-stepping into the end of a wall
+// out of view still warns on the correct side.
 function currentTargets() {
   if (!lastCamPose) return [];
-  return [...tags.entries()].map(([id, t]) => ({ id, ...relativeToCamera(t.world, lastCamPose), lastSeen: t.lastSeen }));
+  const me = { x: lastCamPose[12], z: lastCamPose[14] };
+  return [...tags.entries()].map(([id, t]) => {
+    const info = tagInfo(id);
+    let ends = null, near = { x: t.world.x, z: t.world.z };
+    if (info.kind === 'wall') {
+      ends = wallEnds(t.world, wallAxis(t), info.lengthM);
+      near = closestPoint(me, ends[0], ends[1]);
+    }
+    return { id, info, ends, center: t.world, ...relativeToCamera(near, lastCamPose), lastSeen: t.lastSeen };
+  });
 }
 
 function updateTagHaptics() {
@@ -454,13 +491,55 @@ function drawHud() {
     `<span>Image <b>${orient}</b></span>` +
     `<span>Time <b>${fmtTime(finished ? finishTime : (performance.now() - courseStart) / 1000)}</b></span>`;
   const now = performance.now();
-  const rows = currentTargets().sort((a, b) => a.distance - b.distance).map((t) => {
+  const targets = currentTargets();
+  const rows = [...targets].sort((a, b) => a.distance - b.distance).slice(0, 6).map((t) => {
     const ago = (now - t.lastSeen) / 1000;
-    const name = t.id === FINISH.tagId ? `🏁 ${t.id}` : t.id;
-    return `<tr><td class="big">${name}</td><td class="big">${t.distance.toFixed(2)} m</td>` +
+    const name = t.info.kind === 'finish' ? '🏁' : t.info.label;
+    const kind = t.info.kind === 'wall' ? `${t.info.feet} ft wall` : t.info.kind === 'finish' ? 'finish' : 'post';
+    return `<tr><td class="big">${name}<div class="kind">${kind}</div></td>` +
+      `<td class="big">${(t.distance / FEET).toFixed(1)} ft<div class="kind">${t.distance.toFixed(2)} m</div></td>` +
       `<td>${dirText(t.bearing)}</td><td>${ago < 0.5 ? 'now' : ago.toFixed(0) + ' s ago'}</td></tr>`;
   });
   $('tag-rows').innerHTML = rows.join('') || '<tr><td colspan="4" style="color:var(--muted)">No tags yet. Point the camera at one.</td></tr>';
+  drawMap(targets);
+}
+
+// Top-down map, phone at the bottom-middle facing up. Grid squares are 1 m.
+function drawMap(targets) {
+  const c = $('map'), dpr = devicePixelRatio, size = 180;
+  if (c.width !== size * dpr) { c.width = c.height = size * dpr; }
+  const ctx = c.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, size, size);
+  const scale = 20, ox = size / 2, oy = size * 0.72;   // 20 px per meter
+  ctx.strokeStyle = 'rgba(255,255,255,.08)'; ctx.lineWidth = 1;
+  for (let i = -5; i <= 5; i++) {
+    ctx.beginPath(); ctx.moveTo(ox + i * scale, 0); ctx.lineTo(ox + i * scale, size); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, oy + i * scale); ctx.lineTo(size, oy + i * scale); ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(110,168,255,.35)';   // warning radius
+  ctx.beginPath(); ctx.arc(ox, oy, HAPTIC_SETTINGS.obstacle.warnDistance * scale, 0, Math.PI * 2); ctx.stroke();
+  if (lastCamPose) {
+    const toMap = (p) => {
+      const r = relativeToCamera(p, lastCamPose);
+      const rad = (r.bearing * Math.PI) / 180;
+      return [ox + Math.sin(rad) * r.distance * scale, oy - Math.cos(rad) * r.distance * scale];
+    };
+    for (const t of targets) {
+      const [cx, cy] = toMap(t.center);
+      ctx.fillStyle = ctx.strokeStyle = t.info.kind === 'finish' ? '#4cc38a' : '#e8eaf0';
+      if (t.ends) {
+        const [ax, ay] = toMap(t.ends[0]), [bx, by] = toMap(t.ends[1]);
+        ctx.lineWidth = 4; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+      }
+      ctx.beginPath(); ctx.arc(cx, cy, t.info.kind === 'finish' ? 6 : 3.5, 0, Math.PI * 2); ctx.fill();
+      ctx.font = '600 11px system-ui';
+      ctx.fillText(t.info.kind === 'finish' ? '🏁' : t.info.label, cx + 6, cy - 6);
+    }
+  }
+  ctx.fillStyle = '#6ea8ff';   // you
+  ctx.beginPath(); ctx.moveTo(ox, oy - 9); ctx.lineTo(ox - 7, oy + 6); ctx.lineTo(ox + 7, oy + 6); ctx.closePath(); ctx.fill();
 }
 
 function resizeOverlay() {
@@ -479,7 +558,9 @@ function drawOverlay() {
     ctx.closePath();
     ctx.lineWidth = 4 * devicePixelRatio; ctx.strokeStyle = '#4cc38a'; ctx.stroke();
     ctx.fillStyle = '#4cc38a'; ctx.font = `${18 * devicePixelRatio}px system-ui`;
-    ctx.fillText(`#${m.id}  ${m.range.toFixed(2)} m`, m.corners[0].x * sx, m.corners[0].y * sy - 8 * devicePixelRatio);
+    const info = tagInfo(m.id);
+    const label = info.kind === 'finish' ? '🏁 FINISH' : info.kind === 'wall' ? `${info.label} (${info.feet} ft wall)` : info.label;
+    ctx.fillText(`${label}  ${(m.range / FEET).toFixed(1)} ft`, m.corners[0].x * sx, m.corners[0].y * sy - 8 * devicePixelRatio);
   }
 }
 
