@@ -1,0 +1,504 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bats Hardware Test</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #181b22; --line: #2a2f3a; --text: #e8eaf0; --muted: #9aa1b2;
+    --accent: #6ea8ff; --ok: #4cc38a; --warn: #f0b54a; --bad: #f06a6a;
+    --hud-bg: rgba(10, 12, 16, 0.72);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #app { max-width: 640px; margin: 0 auto; padding: 16px; padding-bottom: 48px; }
+  h1 { font-size: 1.35rem; margin: 4px 0 2px; }
+  .sub { color: var(--muted); margin: 0 0 16px; font-size: .95rem; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+  h2 { font-size: 1.05rem; margin: 0 0 10px; }
+  h2 small { color: var(--muted); font-weight: 400; }
+  ul.checks { list-style: none; padding: 0; margin: 0; }
+  ul.checks li { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; border-top: 1px solid var(--line); }
+  ul.checks li:first-child { border-top: 0; }
+  .pill { flex: none; min-width: 56px; text-align: center; font-size: .78rem; font-weight: 600; border-radius: 99px; padding: 2px 8px; margin-top: 2px; }
+  .pill.ok { background: color-mix(in srgb, var(--ok) 22%, transparent); color: var(--ok); }
+  .pill.bad { background: color-mix(in srgb, var(--bad) 22%, transparent); color: var(--bad); }
+  .pill.warn { background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(--warn); }
+  .pill.wait { background: var(--line); color: var(--muted); }
+  .check-text b { display: block; font-weight: 600; }
+  .check-text span { color: var(--muted); font-size: .9rem; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+  button { font: inherit; font-weight: 600; color: var(--text); background: #262b36; border: 1px solid var(--line);
+    border-radius: 10px; padding: 12px 14px; min-height: 48px; flex: 1 1 auto; cursor: pointer; }
+  button.primary { background: var(--accent); color: #0b1020; border-color: transparent; }
+  button:disabled { opacity: .45; }
+  button.on { outline: 2px solid var(--accent); }
+  label.field { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; margin: 10px 0; }
+  label.field input[type=range] { grid-column: 1 / -1; width: 100%; }
+  label.field output, label.field .val { color: var(--muted); font-variant-numeric: tabular-nums; }
+  label.check { display: flex; gap: 10px; align-items: center; margin: 8px 0; }
+  input[type=number], select { font: inherit; color: var(--text); background: #11141a; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; width: 7em; }
+  .note { color: var(--muted); font-size: .9rem; margin: 6px 0 0; }
+  a { color: var(--accent); }
+  .meter { display: grid; grid-template-columns: 2.2em 1fr; gap: 6px 8px; align-items: center; font-size: .85rem; color: var(--muted); margin-top: 8px; }
+  .bar { height: 10px; background: #11141a; border-radius: 99px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .08s linear; }
+
+  /* ---- AR mode (DOM overlay) ---- */
+  #hud { display: none; }
+  body.in-ar, body.in-ar #app { background: transparent !important; }
+  body.in-ar .setup { display: none; }
+  body.in-ar #hud { display: block; }
+  body.in-ar #app { max-width: none; padding: 0; }
+  #overlay-canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; }
+  .hud-panel { position: fixed; left: 8px; right: 8px; top: max(8px, env(safe-area-inset-top)); background: var(--hud-bg);
+    border-radius: 12px; padding: 10px 12px; font-size: .9rem; backdrop-filter: blur(4px); }
+  .hud-status { display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--muted); }
+  .hud-status b { color: var(--text); }
+  .lost { color: var(--bad) !important; }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 3px 4px; border-top: 1px solid rgba(255,255,255,.08); }
+  th { color: var(--muted); font-weight: 500; }
+  td.big { font-size: 1.15rem; font-weight: 700; }
+  .hud-buttons { position: fixed; left: 8px; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); display: flex; gap: 8px; }
+  .hud-buttons button { background: var(--hud-bg); }
+  #thumb { position: fixed; right: 8px; bottom: 76px; width: 120px; border: 2px solid var(--accent); border-radius: 6px; display: none; image-rendering: pixelated; }
+  #thumb.show { display: block; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="setup">
+    <h1>🦇 Brigade of Bats: hardware test</h1>
+    <p class="sub">Run this on the phone you'll wear, with the straps plugged in. Print tags from <a href="tags.html">tags.html</a>.</p>
+
+    <section>
+      <h2>1. Phone check</h2>
+      <ul class="checks" id="checks"></ul>
+    </section>
+
+    <section>
+      <h2>2. Straps <small>(left channel → left strap)</small></h2>
+      <div class="row"><button class="primary" id="audio-start">Start audio</button></div>
+      <div class="row">
+        <button data-burst="L" disabled>Buzz LEFT</button>
+        <button data-burst="R" disabled>Buzz RIGHT</button>
+        <button data-burst="B" disabled>Both</button>
+      </div>
+      <div class="row"><button id="sweep" disabled>Sweep L → R → L</button></div>
+      <label class="field">Frequency <span class="val" id="freq-val">50 Hz</span>
+        <input type="range" id="freq" min="25" max="120" step="1" value="50"></label>
+      <label class="field">Volume <span class="val" id="vol-val">100%</span>
+        <input type="range" id="vol" min="0" max="1" step="0.01" value="1"></label>
+      <label class="check"><input type="checkbox" id="idle"> Soft heartbeat when the path is clear</label>
+
+      <h2 style="margin-top:16px">Obstacle simulator</h2>
+      <label class="check"><input type="checkbox" id="sim" disabled> Simulate an obstacle</label>
+      <label class="field">Distance <span class="val" id="sim-d-val">2.0 m</span>
+        <input type="range" id="sim-d" min="0.2" max="3.5" step="0.05" value="2"></label>
+      <label class="field">Direction <span class="val" id="sim-b-val">straight ahead</span>
+        <input type="range" id="sim-b" min="-90" max="90" step="1" value="0"></label>
+      <div class="meter"><span>L</span><div class="bar"><i id="m-l"></i></div><span>R</span><div class="bar"><i id="m-r"></i></div></div>
+      <p class="note">Set the phone volume to max, then adjust strength on each Woojer strap.</p>
+    </section>
+
+    <section>
+      <h2>3. Tag test (AR)</h2>
+      <label class="check">Tag black square size
+        <input type="number" id="tag-size" min="2" max="60" step="0.1" value="16"> cm</label>
+      <p class="note" style="margin-top:-4px">Measure the printed black square. Distance accuracy depends on this.</p>
+      <label class="check">Detection resolution
+        <select id="res"><option value="480">480 px (fast)</option><option value="640" selected>640 px</option><option value="960">960 px (longer range)</option></select></label>
+      <label class="check"><input type="checkbox" id="buzz-tags" checked> Buzz straps for nearby tags</label>
+      <div class="row"><button class="primary" id="ar-start">Start AR tag test</button></div>
+      <p class="note">Point the camera at a tag. You'll see its ID, distance and direction. Tags stay remembered after they leave the view, so walking around tests tracking too.</p>
+    </section>
+  </div>
+
+  <div id="hud">
+    <canvas id="overlay-canvas"></canvas>
+    <div class="hud-panel">
+      <div class="hud-status" id="hud-status"></div>
+      <table>
+        <thead><tr><th>Tag</th><th>Distance</th><th>Direction</th><th>Seen</th></tr></thead>
+        <tbody id="tag-rows"></tbody>
+      </table>
+    </div>
+    <canvas id="thumb"></canvas>
+    <div class="hud-buttons">
+      <button id="hud-buzz">Buzz: on</button>
+      <button id="hud-thumb">Camera view</button>
+      <button id="hud-clear">Clear tags</button>
+      <button id="hud-exit">Exit</button>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import { Haptics } from './js/haptics.js';
+import { locateTag, relativeToCamera } from './js/tagmath.js';
+
+const $ = (id) => document.getElementById(id);
+const haptics = new Haptics({ idlePulse: false });
+
+// AR state (declared up front because the strap simulator checks inAR)
+let inAR = false, session = null, gl = null, binding = null, refSpace = null, grabber = null;
+let worker = null, busy = false, inflight = null, frameNo = 0, rafCount = 0, lastCamPose = null;
+let tracking = 'starting', cameraInfo = '', detectMs = 0, detectTimes = [];
+let flipLocked = null, flipToggle = false, showThumb = false, buzzOn = true;
+
+// ---------- settings (remembered per phone) ----------
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('bats.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('bats.' + k, JSON.stringify(v)); } catch {} },
+};
+$('tag-size').value = store.get('tagSizeCm', 16);
+$('res').value = store.get('res', '640');
+$('buzz-tags').checked = store.get('buzzTags', true);
+$('tag-size').addEventListener('change', () => store.set('tagSizeCm', +$('tag-size').value));
+$('res').addEventListener('change', () => store.set('res', $('res').value));
+$('buzz-tags').addEventListener('change', () => store.set('buzzTags', $('buzz-tags').checked));
+
+// ---------- 1. phone check ----------
+const CHECKS = {
+  https: 'Secure page (HTTPS)',
+  xr: 'WebXR augmented reality',
+  cam: 'Camera access in AR',
+  audio: 'Audio output',
+};
+for (const [k, title] of Object.entries(CHECKS)) {
+  $('checks').insertAdjacentHTML('beforeend',
+    `<li id="chk-${k}"><span class="pill wait">…</span><div class="check-text"><b>${title}</b><span></span></div></li>`);
+}
+function setCheck(k, state, text) {
+  const li = $('chk-' + k);
+  const pill = li.querySelector('.pill');
+  pill.className = 'pill ' + state;
+  pill.textContent = { ok: 'OK', bad: 'NO', warn: 'CHECK', wait: '…' }[state];
+  li.querySelector('.check-text span').textContent = text;
+}
+
+async function runChecks() {
+  setCheck('https', isSecureContext ? 'ok' : 'bad', isSecureContext ? 'Served securely.' : 'Open this page over https:// (GitHub Pages does this).');
+  setCheck('cam', 'wait', 'Checked when you start the AR tag test.');
+  setCheck('audio', 'wait', 'Tap "Start audio", then try the buzz buttons.');
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  if (!navigator.xr) {
+    setCheck('xr', 'bad', ios ? 'iPhone/iPad browsers have no WebXR AR. Use an Android phone with Chrome.' : 'No WebXR here. Use Chrome on Android.');
+    $('ar-start').disabled = true;
+    return;
+  }
+  try {
+    const ok = await navigator.xr.isSessionSupported('immersive-ar');
+    setCheck('xr', ok ? 'ok' : 'bad', ok ? 'immersive-ar is supported.' : 'immersive-ar not supported. Install/update "Google Play Services for AR" and Chrome.');
+    $('ar-start').disabled = !ok;
+  } catch (e) {
+    setCheck('xr', 'bad', String(e.message || e));
+  }
+}
+runChecks();
+
+// ---------- 2. straps ----------
+async function startAudio() {
+  try {
+    await haptics.start();
+    haptics.setFrequency(+$('freq').value);
+    haptics.setVolume(+$('vol').value);
+    haptics.idlePulse = $('idle').checked;
+    document.querySelectorAll('[data-burst], #sweep, #sim').forEach((b) => (b.disabled = false));
+    $('audio-start').textContent = 'Audio running';
+    $('audio-start').classList.remove('primary');
+    setCheck('audio', 'ok', `Running at ${haptics.ctx.sampleRate} Hz. Each buzz button should only shake its own strap.`);
+  } catch (e) {
+    setCheck('audio', 'bad', String(e.message || e));
+  }
+}
+$('audio-start').addEventListener('click', startAudio);
+document.querySelectorAll('[data-burst]').forEach((b) =>
+  b.addEventListener('click', () => haptics.burst(b.dataset.burst, 600)));
+$('sweep').addEventListener('click', async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  for (const s of ['L', 'R', 'L', 'R', 'B']) { haptics.burst(s, 280); await wait(450); }
+});
+$('freq').addEventListener('input', () => { $('freq-val').textContent = $('freq').value + ' Hz'; haptics.ctx && haptics.setFrequency(+$('freq').value); });
+$('vol').addEventListener('input', () => { $('vol-val').textContent = Math.round($('vol').value * 100) + '%'; haptics.ctx && haptics.setVolume(+$('vol').value); });
+$('idle').addEventListener('change', () => (haptics.idlePulse = $('idle').checked));
+
+// Shared "distance + direction → left/right urgency" mapping (used by the simulator and the AR test).
+const RANGE = 3.0, DANGER = 0.6;
+function urgencies(targets) {
+  let l = 0, r = 0;
+  for (const { distance, bearing } of targets) {
+    let u = Math.min(1, Math.max(0, (RANGE - distance) / (RANGE - DANGER)));
+    if (Math.abs(bearing) > 110) u *= 0.3;                 // behind you: much weaker
+    const wl = bearing <= 15 ? 1 : Math.max(0, 1 - (bearing - 15) / 45);
+    const wr = bearing >= -15 ? 1 : Math.max(0, 1 - (-bearing - 15) / 45);
+    l = Math.max(l, u * wl);
+    r = Math.max(r, u * wr);
+  }
+  return [l, r];
+}
+function showMeters(l, r) { $('m-l').style.width = l * 100 + '%'; $('m-r').style.width = r * 100 + '%'; }
+const dirText = (b) => Math.abs(b) < 5 ? 'straight ahead' : `${Math.abs(Math.round(b))}° ${b < 0 ? 'left' : 'right'}`;
+
+function updateSim() {
+  const d = +$('sim-d').value, b = +$('sim-b').value;
+  $('sim-d-val').textContent = d.toFixed(2) + ' m';
+  $('sim-b-val').textContent = dirText(b);
+  const [l, r] = $('sim').checked ? urgencies([{ distance: d, bearing: b }]) : [0, 0];
+  showMeters(l, r);
+  if (haptics.ctx && !inAR) haptics.setUrgency(l, r);
+}
+['sim', 'sim-d', 'sim-b'].forEach((id) => $(id).addEventListener('input', updateSim));
+updateSim();
+
+// ---------- 3. AR tag test ----------
+const freeBuffers = [];
+const tags = new Map();   // id -> { world, lastSeen, hd }
+
+$('ar-start').addEventListener('click', startAR);
+$('hud-exit').addEventListener('click', () => session?.end());
+$('hud-clear').addEventListener('click', () => tags.clear());
+$('hud-thumb').addEventListener('click', () => { showThumb = !showThumb; $('thumb').classList.toggle('show', showThumb); });
+$('hud-buzz').addEventListener('click', () => { buzzOn = !buzzOn; $('hud-buzz').textContent = 'Buzz: ' + (buzzOn ? 'on' : 'off'); });
+// Taps on the overlay shouldn't count as AR "select" input.
+$('app').addEventListener('beforexrselect', (e) => e.preventDefault());
+
+async function startAR() {
+  startAudio();   // same tap unlocks audio
+  buzzOn = $('buzz-tags').checked;
+  $('hud-buzz').textContent = 'Buzz: ' + (buzzOn ? 'on' : 'off');
+  try {
+    session = await navigator.xr.requestSession('immersive-ar', {
+      requiredFeatures: ['camera-access'],
+      optionalFeatures: ['dom-overlay'],
+      domOverlay: { root: $('app') },
+    });
+  } catch (e) {
+    setCheck('cam', 'bad', `Couldn't start AR with camera access (${e.name}: ${e.message}). Update Chrome and Google Play Services for AR.`);
+    return;
+  }
+
+  const canvas = document.createElement('canvas');
+  gl = canvas.getContext('webgl', { xrCompatible: true, alpha: true, antialias: false, depth: false });
+  session.updateRenderState({ baseLayer: new XRWebGLLayer(session, gl) });
+  refSpace = await session.requestReferenceSpace('local');
+  binding = new XRWebGLBinding(session, gl);
+  grabber = createGrabber(gl);
+
+  worker = new Worker('./js/aruco-worker.js');
+  worker.onmessage = onDetections;
+  worker.onerror = (e) => { cameraInfo = 'Detector failed to load: ' + e.message; };
+
+  inAR = true; busy = false; inflight = null; flipLocked = null; tracking = 'starting'; cameraInfo = '';
+  document.body.classList.add('in-ar');
+  resizeOverlay();
+  session.addEventListener('end', onSessionEnd);
+  session.requestAnimationFrame(onXRFrame);
+  setTimeout(() => {
+    if (inAR && !cameraInfo) setCheck('cam', 'bad', 'AR started but no camera image arrived.');
+  }, 4000);
+}
+
+function onSessionEnd() {
+  inAR = false; session = null;
+  worker?.terminate(); worker = null;
+  document.body.classList.remove('in-ar');
+  haptics.setAlarm(false);
+  haptics.setUrgency(0, 0);
+  updateSim();
+}
+
+function onXRFrame(time, frame) {
+  const s = frame.session;
+  s.requestAnimationFrame(onXRFrame);
+  const layer = s.renderState.baseLayer;
+  const pose = frame.getViewerPose(refSpace);
+  tracking = !pose ? 'lost' : pose.emulatedPosition ? 'limited' : 'ok';
+
+  if (pose) {
+    const view = pose.views[0];
+    lastCamPose = new Float32Array(view.transform.matrix);
+    if (view.camera && !busy && worker) grabFrame(view);
+  }
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
+  gl.viewport(0, 0, layer.framebufferWidth, layer.framebufferHeight);
+  gl.clearColor(0, 0, 0, 0);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+
+  updateTagHaptics();
+  if (++rafCount % 6 === 0) drawHud();
+}
+
+function grabFrame(view) {
+  const cam = view.camera;
+  const target = +$('res').value;
+  const scale = Math.min(1, target / Math.max(cam.width, cam.height));
+  const W = Math.round(cam.width * scale), H = Math.round(cam.height * scale);
+  if (!cameraInfo) setCheck('cam', 'ok', `Camera image ${cam.width}×${cam.height}, detecting at ${W}×${H}.`);
+  cameraInfo = `${cam.width}×${cam.height} → ${W}×${H}`;
+
+  // Image orientation: try both until a tag is found, then lock (a mirrored tag never decodes).
+  const flip = flipLocked ?? (flipToggle = !flipToggle);
+  const pixels = takeBuffer(W * H * 4);
+  const tex = binding.getCameraImage(cam);
+  grabber.grab(tex, W, H, flip, pixels);
+
+  if (showThumb && frameNo % 4 === 0) {
+    const t = $('thumb'); t.width = W; t.height = H;
+    t.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(pixels), W, H), 0, 0);
+  }
+
+  frameNo++;
+  inflight = { frame: frameNo, W, H, flip, proj: new Float32Array(view.projectionMatrix), cam: new Float32Array(view.transform.matrix) };
+  busy = true;
+  worker.postMessage({ frame: frameNo, width: W, height: H, pixels }, [pixels.buffer]);
+}
+
+function takeBuffer(n) {
+  while (freeBuffers.length) { const b = freeBuffers.pop(); if (b.length === n) return b; }
+  return new Uint8Array(n);
+}
+
+let overlayMarkers = [];
+function onDetections(e) {
+  busy = false;
+  const { markers, ms, pixels, error } = e.data;
+  if (pixels) freeBuffers.push(new Uint8Array(pixels.buffer));
+  if (error) { cameraInfo = 'Detector error: ' + error; return; }
+  const f = inflight;
+  if (!f) return;
+  detectMs = ms;
+  const now = performance.now();
+  detectTimes.push(now); while (detectTimes.length && now - detectTimes[0] > 1000) detectTimes.shift();
+
+  if (markers.length && flipLocked === null) flipLocked = f.flip;
+  const sizeM = (+$('tag-size').value || 16) / 100;
+  overlayMarkers = [];
+  for (const m of markers) {
+    const loc = locateTag(m.corners, f.W, f.H, f.proj, f.cam, sizeM);
+    const prev = tags.get(m.id);
+    if (!prev || now - prev.lastSeen > 2000) {
+      tags.set(m.id, { world: loc.world, lastSeen: now, hd: m.hd });
+    } else {
+      const k = 0.3;   // smoothing
+      prev.world.x += (loc.world.x - prev.world.x) * k;
+      prev.world.y += (loc.world.y - prev.world.y) * k;
+      prev.world.z += (loc.world.z - prev.world.z) * k;
+      prev.lastSeen = now; prev.hd = m.hd;
+    }
+    overlayMarkers.push({ id: m.id, corners: m.corners, W: f.W, H: f.H, range: loc.range });
+  }
+  drawOverlay();
+}
+
+function currentTargets() {
+  if (!lastCamPose) return [];
+  return [...tags.entries()].map(([id, t]) => ({ id, ...relativeToCamera(t.world, lastCamPose), lastSeen: t.lastSeen }));
+}
+
+function updateTagHaptics() {
+  if (!haptics.ctx) return;
+  if (!buzzOn) { haptics.setAlarm(false); haptics.setUrgency(0, 0); showMeters(0, 0); return; }
+  haptics.setAlarm(tracking === 'lost');
+  const [l, r] = urgencies(currentTargets());
+  haptics.setUrgency(l, r);
+}
+
+function drawHud() {
+  const fps = detectTimes.length;
+  const trackTxt = { ok: 'OK', limited: 'LIMITED', lost: 'LOST', starting: 'starting…' }[tracking];
+  const orient = flipLocked === null ? 'searching…' : flipLocked ? 'flipped' : 'as-is';
+  $('hud-status').innerHTML =
+    `<span>Tracking <b class="${tracking === 'ok' ? '' : 'lost'}">${trackTxt}</b></span>` +
+    `<span>Camera <b>${cameraInfo || 'waiting…'}</b></span>` +
+    `<span>Detect <b>${fps}/s · ${detectMs.toFixed(0)} ms</b></span>` +
+    `<span>Image <b>${orient}</b></span>`;
+  const now = performance.now();
+  const rows = currentTargets().sort((a, b) => a.distance - b.distance).map((t) => {
+    const ago = (now - t.lastSeen) / 1000;
+    return `<tr><td class="big">${t.id}</td><td class="big">${t.distance.toFixed(2)} m</td>` +
+      `<td>${dirText(t.bearing)}</td><td>${ago < 0.5 ? 'now' : ago.toFixed(0) + ' s ago'}</td></tr>`;
+  });
+  $('tag-rows').innerHTML = rows.join('') || '<tr><td colspan="4" style="color:var(--muted)">No tags yet. Point the camera at one.</td></tr>';
+}
+
+function resizeOverlay() {
+  const c = $('overlay-canvas');
+  c.width = innerWidth * devicePixelRatio; c.height = innerHeight * devicePixelRatio;
+}
+addEventListener('resize', resizeOverlay);
+
+function drawOverlay() {
+  const c = $('overlay-canvas'), ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+  for (const m of overlayMarkers) {
+    const sx = c.width / m.W, sy = c.height / m.H;
+    ctx.beginPath();
+    m.corners.forEach((p, i) => (i ? ctx.lineTo(p.x * sx, p.y * sy) : ctx.moveTo(p.x * sx, p.y * sy)));
+    ctx.closePath();
+    ctx.lineWidth = 4 * devicePixelRatio; ctx.strokeStyle = '#4cc38a'; ctx.stroke();
+    ctx.fillStyle = '#4cc38a'; ctx.font = `${18 * devicePixelRatio}px system-ui`;
+    ctx.fillText(`#${m.id}  ${m.range.toFixed(2)} m`, m.corners[0].x * sx, m.corners[0].y * sy - 8 * devicePixelRatio);
+  }
+}
+
+// Copies the camera texture into a small RGBA buffer (top row first when flip = true).
+function createGrabber(gl) {
+  const compile = (type, src) => {
+    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    return s;
+  };
+  const prog = gl.createProgram();
+  gl.attachShader(prog, compile(gl.VERTEX_SHADER,
+    'attribute vec2 p; uniform float flip; varying vec2 uv;' +
+    'void main(){ uv = p * 0.5 + 0.5; if (flip > 0.5) uv.y = 1.0 - uv.y; gl_Position = vec4(p, 0.0, 1.0); }'));
+  gl.attachShader(prog, compile(gl.FRAGMENT_SHADER,
+    'precision mediump float; varying vec2 uv; uniform sampler2D tex;' +
+    'void main(){ gl_FragColor = texture2D(tex, uv); }'));
+  gl.linkProgram(prog);
+  const locP = gl.getAttribLocation(prog, 'p');
+  const locFlip = gl.getUniformLocation(prog, 'flip');
+  const locTex = gl.getUniformLocation(prog, 'tex');
+  const quad = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  const fbo = gl.createFramebuffer();
+  const target = gl.createTexture();
+  let w = 0, h = 0;
+
+  return {
+    grab(camTex, W, H, flip, out) {
+      if (W !== w || H !== h) {
+        gl.bindTexture(gl.TEXTURE_2D, target);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target, 0);
+        w = W; h = H;
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.viewport(0, 0, W, H);
+      gl.useProgram(prog);
+      gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+      gl.enableVertexAttribArray(locP);
+      gl.vertexAttribPointer(locP, 2, gl.FLOAT, false, 0, 0);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, camTex);
+      gl.uniform1i(locTex, 0);
+      gl.uniform1f(locFlip, flip ? 1 : 0);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, out);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+    },
+  };
+}
+</script>
+</body>
+</html>

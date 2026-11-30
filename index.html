@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brigade of Bats</title>
+<style>
+  :root { --bg: #0f1115; --panel: #181b22; --line: #2a2f3a; --text: #e8eaf0; --muted: #9aa1b2; --accent: #6ea8ff; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 560px; margin: 0 auto; padding: 24px 16px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  p { color: var(--muted); }
+  a.card { display: block; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin: 12px 0;
+    color: var(--text); text-decoration: none; }
+  a.card b { display: block; font-size: 1.1rem; color: var(--accent); }
+  a.card span { color: var(--muted); font-size: .95rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>🦇 Brigade of Bats</h1>
+  <p>Run an obstacle course blindfolded. A chest-mounted Android phone reads tags on mic stands and buzzes left and right haptic straps as you get close.</p>
+  <a class="card" href="test.html"><b>Hardware test →</b><span>Check the phone, the left/right straps, and tag distance readings.</span></a>
+  <a class="card" href="tags.html"><b>Print stand tags →</b><span>One large tag per page, ready to clip to a mic stand.</span></a>
+  <p style="font-size:.9rem">Needs Chrome on Android with Google Play Services for AR.</p>
+</main>
+</body>
+</html>
