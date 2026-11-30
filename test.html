@@ -66,6 +66,8 @@
   .hud-buttons button { background: var(--hud-bg); }
   #thumb { position: fixed; right: 8px; bottom: 76px; width: 120px; border: 2px solid var(--accent); border-radius: 6px; display: none; image-rendering: pixelated; }
   #thumb.show { display: block; }
+  #finish-banner:empty { display: none; }
+  #finish-banner { font-size: 1.4rem; font-weight: 800; color: var(--ok); margin-bottom: 6px; }
 </style>
 </head>
 <body>
@@ -87,7 +89,7 @@
         <button data-burst="R" disabled>Buzz RIGHT</button>
         <button data-burst="B" disabled>Both</button>
       </div>
-      <div class="row"><button id="sweep" disabled>Sweep L → R → L</button></div>
+      <div class="row"><button id="sweep" disabled>Sweep L → R → L</button><button id="play-finish" disabled>🏁 Finish celebration</button></div>
       <label class="field">Frequency <span class="val" id="freq-val">50 Hz</span>
         <input type="range" id="freq" min="25" max="120" step="1" value="50"></label>
       <label class="field">Volume <span class="val" id="vol-val">100%</span>
@@ -95,7 +97,8 @@
       <label class="check"><input type="checkbox" id="idle"> Soft heartbeat when the path is clear</label>
 
       <h2 style="margin-top:16px">Obstacle simulator</h2>
-      <label class="check"><input type="checkbox" id="sim" disabled> Simulate an obstacle</label>
+      <label class="check"><input type="checkbox" id="sim" disabled> Simulate a tag</label>
+      <label class="check"><input type="checkbox" id="sim-finish"> It's the finish tag (feel the beacon instead of a warning)</label>
       <label class="field">Distance <span class="val" id="sim-d-val">2.0 m</span>
         <input type="range" id="sim-d" min="0.2" max="3.5" step="0.05" value="2"></label>
       <label class="field">Direction <span class="val" id="sim-b-val">straight ahead</span>
@@ -114,12 +117,14 @@
       <label class="check"><input type="checkbox" id="buzz-tags" checked> Buzz straps for nearby tags</label>
       <div class="row"><button class="primary" id="ar-start">Start AR tag test</button></div>
       <p class="note">Point the camera at a tag. You'll see its ID, distance and direction. Tags stay remembered after they leave the view, so walking around tests tracking too.</p>
+      <p class="note">🏁 Tag <b id="finish-id"></b> is the finish line: it guides you with a double-tap beacon and plays the celebration when you reach it. Change it in <code>js/haptics.js</code>.</p>
     </section>
   </div>
 
   <div id="hud">
     <canvas id="overlay-canvas"></canvas>
     <div class="hud-panel">
+      <div id="finish-banner"></div>
       <div class="hud-status" id="hud-status"></div>
       <table>
         <thead><tr><th>Tag</th><th>Distance</th><th>Direction</th><th>Seen</th></tr></thead>
@@ -130,14 +135,15 @@
     <div class="hud-buttons">
       <button id="hud-buzz">Buzz: on</button>
       <button id="hud-thumb">Camera view</button>
-      <button id="hud-clear">Clear tags</button>
+      <button id="hud-clear">Reset</button>
       <button id="hud-exit">Exit</button>
     </div>
   </div>
 </div>
 
 <script type="module">
-import { Haptics } from './js/haptics.js';
+import { Haptics, HAPTIC_SETTINGS, obstacleUrgency, finishBeacon } from './js/haptics.js';
+const FINISH = HAPTIC_SETTINGS.finish;
 import { locateTag, relativeToCamera } from './js/tagmath.js';
 
 const $ = (id) => document.getElementById(id);
@@ -148,6 +154,7 @@ let inAR = false, session = null, gl = null, binding = null, refSpace = null, gr
 let worker = null, busy = false, inflight = null, frameNo = 0, rafCount = 0, lastCamPose = null;
 let tracking = 'starting', cameraInfo = '', detectMs = 0, detectTimes = [];
 let flipLocked = null, flipToggle = false, showThumb = false, buzzOn = true;
+let courseStart = 0, finished = false, finishTime = 0, lastCelebrate = 0;
 
 // ---------- settings (remembered per phone) ----------
 const store = {
@@ -207,7 +214,7 @@ async function startAudio() {
     haptics.setFrequency(+$('freq').value);
     haptics.setVolume(+$('vol').value);
     haptics.idlePulse = $('idle').checked;
-    document.querySelectorAll('[data-burst], #sweep, #sim').forEach((b) => (b.disabled = false));
+    document.querySelectorAll('[data-burst], #sweep, #sim, #play-finish').forEach((b) => (b.disabled = false));
     $('audio-start').textContent = 'Audio running';
     $('audio-start').classList.remove('primary');
     setCheck('audio', 'ok', `Running at ${haptics.ctx.sampleRate} Hz. Each buzz button should only shake its own strap.`);
@@ -226,33 +233,26 @@ $('freq').addEventListener('input', () => { $('freq-val').textContent = $('freq'
 $('vol').addEventListener('input', () => { $('vol-val').textContent = Math.round($('vol').value * 100) + '%'; haptics.ctx && haptics.setVolume(+$('vol').value); });
 $('idle').addEventListener('change', () => (haptics.idlePulse = $('idle').checked));
 
-// Shared "distance + direction → left/right urgency" mapping (used by the simulator and the AR test).
-const RANGE = 3.0, DANGER = 0.6;
-function urgencies(targets) {
-  let l = 0, r = 0;
-  for (const { distance, bearing } of targets) {
-    let u = Math.min(1, Math.max(0, (RANGE - distance) / (RANGE - DANGER)));
-    if (Math.abs(bearing) > 110) u *= 0.3;                 // behind you: much weaker
-    const wl = bearing <= 15 ? 1 : Math.max(0, 1 - (bearing - 15) / 45);
-    const wr = bearing >= -15 ? 1 : Math.max(0, 1 - (-bearing - 15) / 45);
-    l = Math.max(l, u * wl);
-    r = Math.max(r, u * wr);
-  }
-  return [l, r];
-}
+// Distance + direction → strap strength lives in js/haptics.js (obstacleUrgency / finishBeacon),
+// so tuning HAPTIC_SETTINGS there changes both the simulator and the AR test.
 function showMeters(l, r) { $('m-l').style.width = l * 100 + '%'; $('m-r').style.width = r * 100 + '%'; }
 const dirText = (b) => Math.abs(b) < 5 ? 'straight ahead' : `${Math.abs(Math.round(b))}° ${b < 0 ? 'left' : 'right'}`;
 
 function updateSim() {
   const d = +$('sim-d').value, b = +$('sim-b').value;
+  const asFinish = $('sim-finish').checked;
   $('sim-d-val').textContent = d.toFixed(2) + ' m';
   $('sim-b-val').textContent = dirText(b);
-  const [l, r] = $('sim').checked ? urgencies([{ distance: d, bearing: b }]) : [0, 0];
-  showMeters(l, r);
-  if (haptics.ctx && !inAR) haptics.setUrgency(l, r);
+  const target = [{ distance: d, bearing: b }];
+  const on = $('sim').checked;
+  const [ul, ur] = on && !asFinish ? obstacleUrgency(target) : [0, 0];
+  const [bl, br] = on && asFinish ? finishBeacon(target[0]) : [0, 0];
+  showMeters(Math.max(ul, bl), Math.max(ur, br));
+  if (haptics.ctx && !inAR) { haptics.setUrgency(ul, ur); haptics.setBeacon(bl, br); }
 }
-['sim', 'sim-d', 'sim-b'].forEach((id) => $(id).addEventListener('input', updateSim));
+['sim', 'sim-d', 'sim-b', 'sim-finish'].forEach((id) => $(id).addEventListener('input', updateSim));
 updateSim();
+$('play-finish').addEventListener('click', () => haptics.playFinish());
 
 // ---------- 3. AR tag test ----------
 const freeBuffers = [];
@@ -260,7 +260,16 @@ const tags = new Map();   // id -> { world, lastSeen, hd }
 
 $('ar-start').addEventListener('click', startAR);
 $('hud-exit').addEventListener('click', () => session?.end());
-$('hud-clear').addEventListener('click', () => tags.clear());
+$('hud-clear').addEventListener('click', resetCourse);
+$('finish-id').textContent = FINISH.tagId;
+
+function resetCourse() {
+  tags.clear();
+  finished = false;
+  haptics.quiet = false;
+  courseStart = performance.now();
+  $('finish-banner').textContent = '';
+}
 $('hud-thumb').addEventListener('click', () => { showThumb = !showThumb; $('thumb').classList.toggle('show', showThumb); });
 $('hud-buzz').addEventListener('click', () => { buzzOn = !buzzOn; $('hud-buzz').textContent = 'Buzz: ' + (buzzOn ? 'on' : 'off'); });
 // Taps on the overlay shouldn't count as AR "select" input.
@@ -293,6 +302,7 @@ async function startAR() {
   worker.onerror = (e) => { cameraInfo = 'Detector failed to load: ' + e.message; };
 
   inAR = true; busy = false; inflight = null; flipLocked = null; tracking = 'starting'; cameraInfo = '';
+  resetCourse();
   document.body.classList.add('in-ar');
   resizeOverlay();
   session.addEventListener('end', onSessionEnd);
@@ -308,6 +318,8 @@ function onSessionEnd() {
   document.body.classList.remove('in-ar');
   haptics.setAlarm(false);
   haptics.setUrgency(0, 0);
+  haptics.setBeacon(0, 0);
+  haptics.quiet = false;
   updateSim();
 }
 
@@ -401,12 +413,35 @@ function currentTargets() {
 }
 
 function updateTagHaptics() {
+  const all = currentTargets();
+  const finishTag = all.find((t) => t.id === FINISH.tagId);
+  const obstacles = all.filter((t) => t.id !== FINISH.tagId);   // the finish is never an obstacle
+  const now = performance.now();
+
+  // Finish line reached?
+  if (!finished && finishTag && tracking !== 'lost' && finishTag.distance < FINISH.reachDistance) {
+    finished = true;
+    finishTime = (now - courseStart) / 1000;
+    lastCelebrate = now;
+    if (haptics.ctx && buzzOn) haptics.playFinish();
+    $('finish-banner').textContent = `🏁 FINISHED in ${fmtTime(finishTime)}`;
+  }
+
   if (!haptics.ctx) return;
-  if (!buzzOn) { haptics.setAlarm(false); haptics.setUrgency(0, 0); showMeters(0, 0); return; }
+  if (!buzzOn) { haptics.setAlarm(false); haptics.setUrgency(0, 0); haptics.setBeacon(0, 0); return; }
+
+  if (finished) {
+    const repeat = FINISH.celebrate.repeatEverySec;
+    if (repeat > 0 && now - lastCelebrate > repeat * 1000) { haptics.playFinish(); lastCelebrate = now; }
+    if (FINISH.quietAfterFinish) { haptics.quiet = true; haptics.setAlarm(false); return; }
+  }
+
   haptics.setAlarm(tracking === 'lost');
-  const [l, r] = urgencies(currentTargets());
-  haptics.setUrgency(l, r);
+  haptics.setUrgency(...obstacleUrgency(obstacles));
+  haptics.setBeacon(...(finished ? [0, 0] : finishBeacon(finishTag)));
 }
+
+const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 function drawHud() {
   const fps = detectTimes.length;
@@ -416,11 +451,13 @@ function drawHud() {
     `<span>Tracking <b class="${tracking === 'ok' ? '' : 'lost'}">${trackTxt}</b></span>` +
     `<span>Camera <b>${cameraInfo || 'waiting…'}</b></span>` +
     `<span>Detect <b>${fps}/s · ${detectMs.toFixed(0)} ms</b></span>` +
-    `<span>Image <b>${orient}</b></span>`;
+    `<span>Image <b>${orient}</b></span>` +
+    `<span>Time <b>${fmtTime(finished ? finishTime : (performance.now() - courseStart) / 1000)}</b></span>`;
   const now = performance.now();
   const rows = currentTargets().sort((a, b) => a.distance - b.distance).map((t) => {
     const ago = (now - t.lastSeen) / 1000;
-    return `<tr><td class="big">${t.id}</td><td class="big">${t.distance.toFixed(2)} m</td>` +
+    const name = t.id === FINISH.tagId ? `🏁 ${t.id}` : t.id;
+    return `<tr><td class="big">${name}</td><td class="big">${t.distance.toFixed(2)} m</td>` +
       `<td>${dirText(t.bearing)}</td><td>${ago < 0.5 ? 'now' : ago.toFixed(0) + ' s ago'}</td></tr>`;
   });
   $('tag-rows').innerHTML = rows.join('') || '<tr><td colspan="4" style="color:var(--muted)">No tags yet. Point the camera at one.</td></tr>';

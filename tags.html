@@ -41,13 +41,17 @@
     <label>Last ID <input type="number" id="to" min="0" max="249" value="9"></label>
     <label>Black square (cm) <input type="number" id="size" min="3" max="19" step="0.5" value="16"></label>
     <button id="print">Print</button>
+    <button id="print-finish">🏁 Print finish tag</button>
   </div>
+  <p>The finish tag is <b>ID <span id="finish-id"></span></b> (set by <code>finish.tagId</code> in <code>js/haptics.js</code>). Put it on its own stand at the end of the course.</p>
 </div>
 <div id="pages"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/js-aruco2@2.0.0/src/cv.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/js-aruco2@2.0.0/src/aruco.js"></script>
-<script>
+<script type="module">
+  import { HAPTIC_SETTINGS } from './js/haptics.js';
+  const FINISH_ID = HAPTIC_SETTINGS.finish.tagId;
   const dict = new AR.Dictionary('ARUCO_MIP_36h12');
   const $ = (id) => document.getElementById(id);
 
@@ -61,13 +65,20 @@
       // the white paper around it is the quiet zone.
       const svg = dict.generateSVG(id)
         .replace('viewBox="0 0 10 10"', `viewBox="1 1 8 8" width="${size}cm" height="${size}cm" shape-rendering="crispEdges"`);
-      pages.push(`<div class="page"><div class="up">▲ this way up ▲</div>${svg}<div class="id">ID ${id}</div>` +
+      const label = id === FINISH_ID ? `🏁 FINISH · ID ${id}` : `ID ${id}`;
+      pages.push(`<div class="page"><div class="up">▲ this way up ▲</div>${svg}<div class="id">${label}</div>` +
         `<div class="info">Black square should measure ${size.toFixed(1)} cm. Measure after printing.</div></div>`);
     }
     $('pages').innerHTML = pages.join('');
   }
   ['from', 'to', 'size'].forEach((id) => $(id).addEventListener('input', render));
   $('print').addEventListener('click', () => window.print());
+  $('print-finish').addEventListener('click', () => {
+    $('from').value = $('to').value = FINISH_ID;
+    render();
+    window.print();
+  });
+  $('finish-id').textContent = FINISH_ID;
   render();
 </script>
 </body>

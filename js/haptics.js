@@ -1,21 +1,189 @@
-// Haptics through Web Audio: left channel -> left Woojer strap, right channel -> right strap.
+// =====================================================================================
+//  HAPTICS: what the runner feels through the two Woojer straps
+// =====================================================================================
 //
-// Usage:
-//   const h = new Haptics();
-//   await h.start();            // must be called from a user gesture (tap/click)
-//   h.setUrgency(0.2, 0.8);     // 0 = nothing near, 1 = about to collide (per side)
-//   h.burst('L', 500);          // test pulse
-//   h.setAlarm(true);           // "STOP" pattern, e.g. when tracking is lost
+//  QUICK START: to change how something feels, edit HAPTIC_SETTINGS below and reload
+//  the page. You shouldn't need to touch the engine code further down.
+//
+//  How the straps are driven
+//  -------------------------
+//  Each strap is basically a bass speaker you wear. We play a low tone on the LEFT audio
+//  channel for the left strap and on the RIGHT channel for the right strap, and switch
+//  it on and off in short pulses. Every pattern is built from these knobs:
+//
+//    freq      Tone pitch in Hz. 35–60 Hz = deep rumble (Woojer straps feel strongest
+//              around 40–60). 70–120 Hz = sharper, buzzier. Use different pitches so
+//              different situations feel different. null = use the base `frequency`.
+//    amp       Strength, 0..1. 1 = full. The strap's own volume button scales everything.
+//    len       How long one pulse lasts, in seconds (0.05–0.1 feels like a "tap").
+//    interval  Seconds from the start of one pulse (or group of taps) to the next.
+//              Smaller = faster pulsing = more urgent.
+//    taps      Pulses per beat. 2 = "double tap". tapGap = pause between taps (seconds).
+//
+//  What plays when (if several things want the same strap, the highest one wins)
+//  -----------------------------------------------------------------------------
+//    1. One-shot sequences: test buzzes and the finish celebration
+//    2. Tracking lost: the "STOP" alarm (alarm)
+//    3. A stand very close: solid continuous buzz (obstacle.continuousAt)
+//    4. A stand fairly close: obstacle pulses beat the finish beacon (finish.beacon.yieldTo)
+//    5. Finish beacon: higher-pitched double taps pointing toward the finish
+//    6. A stand far away: slow, faint obstacle pulses
+//    7. Nothing nearby: a soft heartbeat so the runner knows it's working (idle)
+//
+//  Left vs right
+//  -------------
+//  "Direction" is measured from the way the phone (your chest) faces: 0° = straight
+//  ahead, +90° = directly right, −90° = directly left. Anything within ±straightAheadDeg
+//  buzzes BOTH straps. Beyond that, the far-side strap fades out over fadeDeg degrees,
+//  so a stand at your right side only buzzes the right strap.
+//
+//  Finish line
+//  -----------
+//  One tag is the FINISH (finish.tagId). Put it on its own stand at the end of the course.
+//    • Print it from tags.html with the "Print finish tag" button.
+//    • It is never treated as an obstacle, so walking toward it doesn't trigger warnings.
+//    • Once the phone has seen it, a beacon (higher-pitched double taps) points toward it
+//      and speeds up as you get closer. See finish.beacon.
+//    • Within finish.reachDistance the celebration plays (finish.celebrate) and,
+//      if quietAfterFinish is true, all other buzzing stops.
+//  To use a different tag as the finish, change finish.tagId and print that ID.
+//  To turn off the beacon (so the runner must find the finish unaided), set
+//  finish.beacon.enabled = false.
+// =====================================================================================
+
+export const HAPTIC_SETTINGS = {
+  frequency: 50,   // base tone in Hz for any pattern whose freq is null
+  volume: 1,       // master volume, 0..1
+
+  // ---- Obstacles: mic stands (and later, walls between stands) ---------------------
+  obstacle: {
+    warnDistance: 3.0,     // meters: stands closer than this start buzzing
+    dangerDistance: 0.6,   // meters: at or inside this distance = maximum urgency
+    continuousAt: 0.97,    // urgency (0..1) where pulses merge into a solid buzz.
+                           //   Set above 1 to never go solid (pulses only).
+    // Pulses blend smoothly from `far` (just inside warnDistance) to `near` (dangerDistance).
+    far:  { amp: 0.35, interval: 0.8, len: 0.07 },   // slow & gentle
+    near: { amp: 1.0,  interval: 0.1, len: 0.07 },   // fast & strong
+    freq: null,            // null = base frequency. Try 40 for a deeper warning.
+
+    straightAheadDeg: 15,  // within ±15° both straps buzz
+    fadeDeg: 45,           // the far-side strap fades to zero over the next 45°
+    behindDeg: 110,        // stands more than 110° off to the side count as "behind you"...
+    behindStrength: 0.3,   // ...and buzz at 30% strength. Set to 1 for full warnings behind.
+  },
+
+  // ---- Path clear: soft heartbeat on both straps ------------------------------------
+  //  (test.html has its own on/off checkbox for this)
+  idle: { enabled: true, amp: 0.2, len: 0.06, interval: 1.5, freq: null },
+
+  // ---- Tracking lost: "STOP" alarm on both straps -----------------------------------
+  //  Fast, strong stutter. Plays when the phone can't tell where it is.
+  alarm: { amp: 1, len: 0.18, interval: 0.3, freq: null },
+
+  // ---- Finish line ------------------------------------------------------------------
+  finish: {
+    tagId: 100,            // which tag ID is the finish (print it from tags.html)
+    reachDistance: 0.8,    // meters: closer than this counts as "finished"
+    quietAfterFinish: true,// after finishing, stop all other buzzing
+
+    // Beacon: guides the runner toward the finish once it has been seen.
+    beacon: {
+      enabled: true,
+      range: 6.0,          // meters: beacon only plays when the finish is closer than this
+      freq: 90,            // higher pitch than obstacles so it feels different
+      amp: 0.6,
+      taps: 2,             // double tap...
+      tapGap: 0.08,        // ...with this gap between the two taps
+      len: 0.05,
+      slowInterval: 1.6,   // seconds between double taps at the edge of range
+      fastInterval: 0.6,   // ...and when you're almost there
+      yieldTo: 0.25,       // a stand with urgency above this (0..1) takes over that strap
+    },
+
+    // Celebration: plays on reaching the finish.
+    celebrate: {
+      repeatEverySec: 0,   // 0 = play once. e.g. 4 = repeat every 4 s while standing at the finish
+      alternate: false,    // true = steps ping-pong between left and right straps
+      // Each step: buzz for `on` seconds at `freq` Hz and `amp` strength, then pause `off` seconds.
+      // Default is a rising "ta-ta-ta-daaa". Add, remove, or reorder steps freely.
+      steps: [
+        { on: 0.12, off: 0.08, freq: 45, amp: 1 },
+        { on: 0.12, off: 0.08, freq: 60, amp: 1 },
+        { on: 0.12, off: 0.08, freq: 75, amp: 1 },
+        { on: 0.9,  off: 0,    freq: 90, amp: 1 },
+      ],
+    },
+  },
+};
+
+// =====================================================================================
+//  Distance + direction -> how strongly each strap should react.
+//  These read HAPTIC_SETTINGS, so you normally don't need to edit them.
+// =====================================================================================
+
+/** [leftWeight, rightWeight] 0..1 for something at `bearing` degrees (+ = right). */
+export function sideWeights(bearing, cfg = HAPTIC_SETTINGS.obstacle) {
+  const { straightAheadDeg: s, fadeDeg: f } = cfg;
+  const wl = bearing <= s ? 1 : Math.max(0, 1 - (bearing - s) / f);
+  const wr = bearing >= -s ? 1 : Math.max(0, 1 - (-bearing - s) / f);
+  return [wl, wr];
+}
+
+/**
+ * Obstacles -> [leftUrgency, rightUrgency], each 0..1.
+ * @param targets [{ distance (m), bearing (deg, + = right) }]
+ */
+export function obstacleUrgency(targets, cfg = HAPTIC_SETTINGS.obstacle) {
+  let l = 0, r = 0;
+  for (const { distance, bearing } of targets) {
+    let u = clamp01((cfg.warnDistance - distance) / (cfg.warnDistance - cfg.dangerDistance));
+    if (Math.abs(bearing) > cfg.behindDeg) u *= cfg.behindStrength;
+    const [wl, wr] = sideWeights(bearing, cfg);
+    l = Math.max(l, u * wl);
+    r = Math.max(r, u * wr);
+  }
+  return [l, r];
+}
+
+/**
+ * Finish tag -> [leftBeacon, rightBeacon]. 0 = beacon off on that strap,
+ * otherwise 0.01..1 = on, with 1 meaning "almost there".
+ * @param finish { distance, bearing } or null if the finish hasn't been seen
+ */
+export function finishBeacon(finish, cfg = HAPTIC_SETTINGS.finish) {
+  const b = cfg.beacon;
+  if (!b.enabled || !finish || finish.distance > b.range) return [0, 0];
+  const closeness = Math.max(0.01, clamp01(1 - (finish.distance - cfg.reachDistance) / (b.range - cfg.reachDistance)));
+  // Beacon points toward the finish: straight ahead = both straps, otherwise the near-side strap.
+  const [wl, wr] = sideWeights(finish.bearing, HAPTIC_SETTINGS.obstacle);
+  return [wl >= 0.5 ? closeness : 0, wr >= 0.5 ? closeness : 0];
+}
+
+// =====================================================================================
+//  Engine: turns the numbers above into scheduled audio pulses. Edit with care.
+//
+//  Usage:
+//    const h = new Haptics();
+//    await h.start();             // must be called from a tap/click (browser audio rule)
+//    h.setUrgency(0.2, 0.8);      // obstacles, per side 0..1
+//    h.setBeacon(0, 0.5);         // finish beacon, per side (0 = off)
+//    h.setAlarm(true);            // tracking-lost STOP pattern
+//    h.playFinish();              // celebration
+//    h.burst('L', 500);           // test buzz: 'L' | 'R' | 'B'
+//    h.quiet = true;              // silence everything except one-shot sequences
+// =====================================================================================
 
 const LOOKAHEAD = 0.12;   // seconds of pulses scheduled ahead of time
 const TICK_MS = 20;
 
 export class Haptics {
-  constructor({ frequency = 50, volume = 1, idlePulse = true } = {}) {
-    this.frequency = frequency;
-    this.volume = volume;
-    this.idlePulse = idlePulse;   // soft heartbeat when the path is clear
+  constructor({ idlePulse } = {}) {
+    this.settings = HAPTIC_SETTINGS;
+    this.frequency = HAPTIC_SETTINGS.frequency;
+    this.volume = HAPTIC_SETTINGS.volume;
+    this.idlePulse = idlePulse ?? HAPTIC_SETTINGS.idle.enabled;
     this.alarm = false;
+    this.quiet = false;
     this.ctx = null;
     this.sides = [];
   }
@@ -30,7 +198,7 @@ export class Haptics {
       this.master.gain.value = this.volume;
       merger.connect(this.master).connect(ctx.destination);
 
-      this.sides = [0, 1].map((channel) => {
+      this.sides = [0, 1].map((channel) => {   // 0 = left strap, 1 = right strap
         const osc = ctx.createOscillator();
         osc.type = 'sine';
         osc.frequency.value = this.frequency;
@@ -38,7 +206,7 @@ export class Haptics {
         gain.gain.value = 0;
         osc.connect(gain).connect(merger, 0, channel);
         osc.start();
-        return { osc, gain, urgency: 0, mode: 'off', next: 0, last: -10, overrideUntil: 0 };
+        return { osc, gain, urgency: 0, beacon: 0, mode: 'off', next: 0, last: -10, overrideUntil: 0 };
       });
       this.ctx = ctx;
       this.timer = setInterval(() => this._tick(), TICK_MS);
@@ -53,40 +221,71 @@ export class Haptics {
     this.sides = [];
   }
 
-  setFrequency(hz) {
-    this.frequency = hz;
-    for (const s of this.sides) s.osc.frequency.setTargetAtTime(hz, this.ctx.currentTime, 0.02);
-  }
+  setFrequency(hz) { this.frequency = hz; }
 
   setVolume(v) {
     this.volume = v;
     if (this.master) this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.02);
   }
 
-  /** Per-side urgency, 0..1. */
   setUrgency(left, right) {
     if (!this.sides.length) return;
     this.sides[0].urgency = clamp01(left);
     this.sides[1].urgency = clamp01(right);
   }
 
+  setBeacon(left, right) {
+    if (!this.sides.length) return;
+    this.sides[0].beacon = clamp01(left);
+    this.sides[1].beacon = clamp01(right);
+  }
+
   setAlarm(on) { this.alarm = !!on; }
 
-  /** One solid buzz. side: 'L' | 'R' | 'B' */
+  /** One solid buzz for testing. side: 'L' | 'R' | 'B' */
   burst(side, ms = 400) {
-    if (!this.ctx) return;
-    const now = this.ctx.currentTime;
-    const idx = side === 'L' ? [0] : side === 'R' ? [1] : [0, 1];
-    for (const i of idx) {
+    const sides = side === 'L' ? [0] : side === 'R' ? [1] : [0, 1];
+    return this.playSequence([{ on: ms / 1000, off: 0, amp: 1 }], { sides });
+  }
+
+  /** Finish celebration (HAPTIC_SETTINGS.finish.celebrate). Returns its length in seconds. */
+  playFinish() {
+    const c = this.settings.finish.celebrate;
+    return this.playSequence(c.steps, { alternate: c.alternate });
+  }
+
+  /**
+   * Play a one-shot list of steps [{ on, off, freq, amp }] that overrides everything else.
+   * Returns the duration in seconds.
+   */
+  playSequence(steps, { sides = [0, 1], alternate = false } = {}) {
+    if (!this.ctx) return 0;
+    const start = this.ctx.currentTime + 0.02;
+    for (const i of sides) this._reset(this.sides[i], start);
+    let t = start;
+    steps.forEach((st, n) => {
+      const targets = alternate ? [sides[n % sides.length]] : sides;
+      for (const i of targets) {
+        const s = this.sides[i];
+        s.osc.frequency.setValueAtTime(st.freq ?? this.frequency, t);
+        s.gain.gain.setTargetAtTime(st.amp ?? 1, t, 0.005);
+        s.gain.gain.setTargetAtTime(0, t + st.on, 0.01);
+      }
+      t += st.on + (st.off || 0);
+    });
+    for (const i of sides) {
       const s = this.sides[i];
-      const g = s.gain.gain;
-      g.cancelScheduledValues(now);
-      g.setTargetAtTime(1, now, 0.005);
-      g.setTargetAtTime(0, now + ms / 1000, 0.01);
-      s.overrideUntil = now + ms / 1000 + 0.05;
+      s.overrideUntil = t + 0.05;
       s.mode = 'override';
-      s.next = s.overrideUntil;
+      s.last = t;
     }
+    return t - start;
+  }
+
+  _reset(s, at) {
+    s.gain.gain.cancelScheduledValues(at);
+    s.osc.frequency.cancelScheduledValues(at);
+    s.gain.gain.setTargetAtTime(0, at, 0.01);
   }
 
   _tick() {
@@ -96,51 +295,62 @@ export class Haptics {
     const horizon = now + LOOKAHEAD;
 
     for (const s of this.sides) {
-      if (now < s.overrideUntil) continue;
+      if (now < s.overrideUntil) continue;          // a one-shot sequence is playing
+      const p = this._pattern(s);
       const g = s.gain.gain;
-      const p = this._pattern(s.urgency);
 
-      if (p.type === 'off') {
-        if (s.mode !== 'off') { g.cancelScheduledValues(now); g.setTargetAtTime(0, now, 0.01); s.mode = 'off'; }
-        continue;
+      if (p.key !== s.mode) {                       // switching pattern: clear what was queued
+        this._reset(s, now);
+        s.mode = p.key;
+        s.next = Math.max(now, s.last + 0.15);      // avoid a double hit at the switch
+        if (p.type === 'continuous') {
+          s.osc.frequency.setValueAtTime(p.freq, now);
+          g.setTargetAtTime(p.amp, now, 0.01);
+        }
       }
-      if (p.type === 'continuous') {
-        if (s.mode !== 'continuous') { g.cancelScheduledValues(now); g.setTargetAtTime(p.amp, now, 0.01); s.mode = 'continuous'; }
-        continue;
-      }
-      // Pulsed
-      if (s.mode !== 'pulse') {
-        g.cancelScheduledValues(now);
-        g.setTargetAtTime(0, now, 0.01);
-        s.mode = 'pulse';
-        s.next = now;
-      }
-      // React quickly when urgency rises: never wait longer than the current interval.
+      if (p.type !== 'pulse') continue;
+
+      // React quickly when things get more urgent: never wait longer than the current interval.
       s.next = Math.min(s.next, s.last + p.interval);
       while (s.next < horizon) {
         const t = Math.max(s.next, now);
-        g.setTargetAtTime(p.amp, t, 0.004);
-        g.setTargetAtTime(0, t + p.len, 0.008);
+        for (let k = 0; k < p.taps; k++) {
+          const tt = t + k * (p.len + p.tapGap);
+          s.osc.frequency.setValueAtTime(p.freq, tt);
+          g.setTargetAtTime(p.amp, tt, 0.004);
+          g.setTargetAtTime(0, tt + p.len, 0.008);
+        }
         s.last = t;
         s.next = t + p.interval;
       }
     }
   }
 
-  // Maps urgency to a pulse pattern, like a car parking sensor.
-  _pattern(u) {
-    if (this.alarm) return { type: 'pulse', amp: 1, len: 0.18, interval: 0.3 };
-    if (u >= 0.97) return { type: 'continuous', amp: 1 };
-    if (u > 0.01) {
-      return {
-        type: 'pulse',
-        amp: 0.35 + 0.65 * u,
-        len: 0.07,
-        interval: lerp(0.8, 0.1, u),
-      };
+  // Picks what one strap should play right now (see "What plays when" at the top).
+  _pattern(s) {
+    const S = this.settings, base = this.frequency;
+    const pulse = (key, o) => ({ type: 'pulse', key, taps: 1, tapGap: 0, ...o, freq: o.freq ?? base });
+    const u = s.urgency, o = S.obstacle, b = S.finish.beacon;
+
+    if (this.quiet) return { type: 'off', key: 'off' };
+    if (this.alarm) return pulse('alarm', S.alarm);
+    if (u >= o.continuousAt) return { type: 'continuous', key: 'continuous', amp: o.near.amp, freq: o.freq ?? base };
+    const obstaclePulse = () => pulse('obstacle', {
+      amp: lerp(o.far.amp, o.near.amp, u),
+      len: lerp(o.far.len, o.near.len, u),
+      interval: lerp(o.far.interval, o.near.interval, u),
+      freq: o.freq,
+    });
+    if (u > b.yieldTo) return obstaclePulse();
+    if (s.beacon > 0) {
+      return pulse('beacon', {
+        amp: b.amp, len: b.len, taps: b.taps, tapGap: b.tapGap, freq: b.freq,
+        interval: lerp(b.slowInterval, b.fastInterval, s.beacon),
+      });
     }
-    if (this.idlePulse) return { type: 'pulse', amp: 0.2, len: 0.06, interval: 1.5 };
-    return { type: 'off' };
+    if (u > 0.01) return obstaclePulse();
+    if (this.idlePulse) return pulse('idle', S.idle);
+    return { type: 'off', key: 'off' };
   }
 }
 

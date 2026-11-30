@@ -19,10 +19,12 @@ reads ArUco tags on mic stands, remembers where each stand is, and drives two Wo
 - Phone 3.5 mm jack (or USB-C → 3.5 mm adapter with DAC) → 3.5 mm-to-2×RCA cable → two RCA-female-to-3.5 mm-male adapters → one strap each
 - Phone chest mount, camera facing out, tilted down 5–10°
 - Mic stands with tags at about the same height as the phone camera
+- One extra stand at the end with the **finish tag** (ID 100 by default; "Print finish tag" in `tags.html`)
 
 ## Code
 
-- `js/haptics.js`: Web Audio left/right pulse engine (parking-sensor style patterns, alarm pattern)
+- `js/haptics.js`: **all haptic tuning lives in `HAPTIC_SETTINGS` at the top**, with comments on what each value does:
+  obstacle warnings, path-clear heartbeat, tracking-lost alarm, and the finish line (which tag ID it is, the guiding beacon, the celebration)
 - `js/aruco-worker.js`: ArUco detection in a Web Worker ([js-aruco2](https://github.com/damianofalcioni/js-aruco2), MIP 36h12 dictionary)
 - `js/tagmath.js`: tag corners → world position (via the WebXR camera's projection + pose), distance and bearing
 
