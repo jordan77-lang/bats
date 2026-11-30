@@ -27,7 +27,8 @@ reads ArUco tags on mic stands, remembers where each stand is, and drives two Wo
 
 - `js/haptics.js`: **all haptic tuning lives in `HAPTIC_SETTINGS` at the top**, with comments on what each value does:
   obstacle warnings, path-clear heartbeat, tracking-lost alarm, and the finish line (which tag ID it is, the guiding beacon, the celebration)
-- `js/course.js`: what each tag means (wall sets by width, IDs), wall geometry helpers
+- `js/course.js`: what each tag means (wall sets by width, IDs), wall geometry helpers, AR drawing heights
+- `js/arwalls.js`: draws remembered walls, posts and the finish into the AR camera view (for sighted helpers)
 - `js/aruco-worker.js`: ArUco detection in a Web Worker ([js-aruco2](https://github.com/damianofalcioni/js-aruco2), MIP 36h12 dictionary)
 - `js/tagmath.js`: tag corners → world position (via the WebXR camera's projection + pose), distance and bearing
 

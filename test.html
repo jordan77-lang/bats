@@ -63,7 +63,7 @@
   th { color: var(--muted); font-weight: 500; }
   td.big { font-size: 1.15rem; font-weight: 700; }
   .hud-buttons { position: fixed; left: 8px; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); display: flex; gap: 8px; }
-  .hud-buttons button { background: var(--hud-bg); }
+  .hud-buttons button { background: var(--hud-bg); padding: 10px 4px; font-size: .85rem; min-width: 0; }
   #thumb { position: fixed; right: 8px; bottom: 76px; width: 120px; border: 2px solid var(--accent); border-radius: 6px; display: none; image-rendering: pixelated; }
   #thumb.show { display: block; }
   #map { position: fixed; left: 8px; bottom: 76px; width: 180px; height: 180px; background: var(--hud-bg); border-radius: 12px; }
@@ -138,6 +138,7 @@
     <canvas id="map" title="Top-down map: you are the blue arrow, 1 m grid"></canvas>
     <div class="hud-buttons">
       <button id="hud-buzz">Buzz: on</button>
+      <button id="hud-walls">Walls: on</button>
       <button id="hud-thumb">Camera view</button>
       <button id="hud-clear">Reset</button>
       <button id="hud-exit">Exit</button>
@@ -149,7 +150,8 @@
 import { Haptics, HAPTIC_SETTINGS, obstacleUrgency, finishBeacon } from './js/haptics.js';
 const FINISH = HAPTIC_SETTINGS.finish;
 import { locateTag, relativeToCamera } from './js/tagmath.js';
-import { tagInfo, wallEnds, closestPoint, FEET } from './js/course.js';
+import { tagInfo, wallEnds, closestPoint, FEET, AR_VIEW } from './js/course.js';
+import { createWallRenderer } from './js/arwalls.js';
 
 const $ = (id) => document.getElementById(id);
 const haptics = new Haptics({ idlePulse: false });
@@ -160,6 +162,7 @@ let worker = null, busy = false, inflight = null, frameNo = 0, rafCount = 0, las
 let tracking = 'starting', cameraInfo = '', detectMs = 0, detectTimes = [];
 let flipLocked = null, flipToggle = false, showThumb = false, buzzOn = true;
 let courseStart = 0, finished = false, finishTime = 0, lastCelebrate = 0;
+let wallRenderer = null, showWalls = true;
 
 // ---------- settings (remembered per phone) ----------
 const store = {
@@ -266,6 +269,7 @@ const tags = new Map();   // id -> { world, lastSeen, hd }
 $('ar-start').addEventListener('click', startAR);
 $('hud-exit').addEventListener('click', () => session?.end());
 $('hud-clear').addEventListener('click', resetCourse);
+$('hud-walls').addEventListener('click', () => { showWalls = !showWalls; $('hud-walls').textContent = 'Walls: ' + (showWalls ? 'on' : 'off'); });
 $('finish-id').textContent = FINISH.tagId;
 
 function resetCourse() {
@@ -301,6 +305,7 @@ async function startAR() {
   refSpace = await session.requestReferenceSpace('local');
   binding = new XRWebGLBinding(session, gl);
   grabber = createGrabber(gl);
+  wallRenderer = createWallRenderer(gl);
 
   worker = new Worker('./js/aruco-worker.js');
   worker.onmessage = onDetections;
@@ -346,7 +351,17 @@ function onXRFrame(time, frame) {
   gl.clearColor(0, 0, 0, 0);
   gl.clear(gl.COLOR_BUFFER_BIT);
 
-  updateTagHaptics();
+  const targets = currentTargets();
+  if (pose && showWalls && targets.length) {
+    const shapes = arShapes(targets);
+    for (const view of pose.views) {
+      const vp = layer.getViewport(view);
+      gl.viewport(vp.x, vp.y, vp.width, vp.height);
+      wallRenderer.draw(view.projectionMatrix, view.transform.inverse.matrix, shapes);
+    }
+  }
+
+  updateTagHaptics(targets);
   if (++rafCount % 6 === 0) drawHud();
 }
 
@@ -449,8 +464,19 @@ function currentTargets() {
   });
 }
 
-function updateTagHaptics() {
-  const all = currentTargets();
+// 3D shapes for the AR view. Floor = tag height minus AR_VIEW.tagHeightM (see js/course.js).
+function arShapes(targets) {
+  const o = HAPTIC_SETTINGS.obstacle;
+  return targets.map((t) => {
+    const y0 = t.center.y - AR_VIEW.tagHeightM, y1 = y0 + AR_VIEW.wallHeightM;
+    const urgency = Math.min(1, Math.max(0, (o.warnDistance - t.distance) / (o.warnDistance - o.dangerDistance)));
+    if (t.info.kind === 'finish') return { kind: 'finish', center: t.center, y0, y1, reach: FINISH.reachDistance };
+    if (t.ends) return { kind: 'wall', a: t.ends[0], b: t.ends[1], center: t.center, y0, y1, urgency };
+    return { kind: 'post', center: t.center, y0, y1, urgency };
+  });
+}
+
+function updateTagHaptics(all) {
   const finishTag = all.find((t) => t.id === FINISH.tagId);
   const obstacles = all.filter((t) => t.id !== FINISH.tagId);   // the finish is never an obstacle
   const now = performance.now();

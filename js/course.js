@@ -31,6 +31,13 @@ export const WALL_GROUPS = [
   { feet: 10, firstId: 50, count: 5 },   // 10a–10e = tag IDs 50–54
 ];
 
+// How walls are drawn in the AR camera view (for sighted helpers; it doesn't affect the haptics).
+// The phone can't see the floor, so it places each wall's bottom tagHeightM below the tag.
+export const AR_VIEW = {
+  tagHeightM: 1.3,    // height of the tag's center above the floor, in meters (1.3 m ≈ 4 ft 3 in)
+  wallHeightM: 1.8,   // how tall to draw the walls
+};
+
 export const FEET = 0.3048;   // meters per foot
 const LETTERS = 'abcdefghij';
 
