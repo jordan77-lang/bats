@@ -2,7 +2,9 @@
 
 Blindfolded obstacle course with haptic "echolocation". A chest-mounted Android phone (Chrome + WebXR AR)
 reads ArUco tags on mic stands, remembers where each stand is, and drives two Woojer haptic straps
-(left audio channel → left strap, right → right) that pulse faster as you get closer to a stand.
+(left audio channel → left strap, right → right). Near a wall the straps play a tone whose pitch drops as you
+get closer (129 Hz at 3 m down to 49 Hz within 3 inches, from the team's Max 9 patch); a parking-sensor
+pulse style is also available.
 
 ## Pages
 
@@ -26,7 +28,7 @@ reads ArUco tags on mic stands, remembers where each stand is, and drives two Wo
 ## Code
 
 - `js/haptics.js`: **all haptic tuning lives in `HAPTIC_SETTINGS` at the top**, with comments on what each value does:
-  obstacle warnings, path-clear heartbeat, tracking-lost alarm, and the finish line (which tag ID it is, the guiding beacon, the celebration)
+  obstacle warnings (`obstacle.style`: `'tone'` from the Max patch, or `'pulse'`), path-clear heartbeat, tracking-lost alarm, and the finish line (which tag ID it is, the guiding beacon, the celebration)
 - `js/course.js`: what each tag means (wall sets by width, IDs), wall geometry helpers, AR drawing heights
 - `js/arwalls.js`: draws remembered walls, posts and the finish into the AR camera view (for sighted helpers)
 - `js/aruco-worker.js`: ArUco detection in a Web Worker ([js-aruco2](https://github.com/damianofalcioni/js-aruco2), MIP 36h12 dictionary)

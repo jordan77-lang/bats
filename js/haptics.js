@@ -11,6 +11,10 @@
 //    https://developer.mozilla.org/en-US/docs/Web/API/Web_Audio_API
 //  - Strap wiring and volume advice: Woojer Strap 3 manual, https://www.woojer.com/pages/strap-3-manual
 //  - Faster pulses as you get closer: modeled on car parking-sensor behavior (concept only).
+//  - Obstacle TONE (the default style): ported from the team's Max 9 patch "BatsHaptics"
+//    (slider 49–129 → [$1 20( → line~ → cycle~, with cycle~ 0.8 into its phase inlet).
+//    Pitch falls as you close in, reaching 49 Hz within 3 inches of a wall; each change
+//    glides over 20 ms; a 0.8 Hz wobble keeps the strap feeling alive.
 //
 //  QUICK START: to change how something feels, edit HAPTIC_SETTINGS below and reload
 //  the page. You shouldn't need to touch the engine code further down.
@@ -18,8 +22,17 @@
 //  How the straps are driven
 //  -------------------------
 //  Each strap is basically a bass speaker you wear. We play a low tone on the LEFT audio
-//  channel for the left strap and on the RIGHT channel for the right strap, and switch
-//  it on and off in short pulses. Every pattern is built from these knobs:
+//  channel for the left strap and on the RIGHT channel for the right strap.
+//
+//  Obstacles use one of two styles (obstacle.style):
+//    'tone'   (default, from the Max patch) A steady tone that is on whenever a wall is
+//             within warnDistance. Its PITCH tells you how close: 129 Hz at the edge of
+//             range, sliding down to 49 Hz when you're within 3 inches. Lower pitch also
+//             shakes a Woojer strap harder, so close walls feel deeper AND stronger.
+//    'pulse'  Parking-sensor style: taps that get faster and stronger as you get closer.
+//
+//  Everything else (heartbeat, alarm, finish beacon, celebration) is built from short
+//  pulses. Every pulse pattern is built from these knobs:
 //
 //    freq      Tone pitch in Hz. 35–60 Hz = deep rumble (Woojer straps feel strongest
 //              around 40–60). 70–120 Hz = sharper, buzzier. Use different pitches so
@@ -34,11 +47,11 @@
 //  -----------------------------------------------------------------------------
 //    1. One-shot sequences: test buzzes and the finish celebration
 //    2. Tracking lost: the "STOP" alarm (alarm)
-//    3. A stand very close: solid continuous buzz (obstacle.continuousAt)
-//    4. A stand fairly close: obstacle pulses beat the finish beacon (finish.beacon.yieldTo)
-//    5. Finish beacon: higher-pitched double taps pointing toward the finish
-//    6. A stand far away: slow, faint obstacle pulses
-//    7. Nothing nearby: a soft heartbeat so the runner knows it's working (idle)
+//    3. A stand fairly close: the obstacle tone (or pulses) beats the finish beacon
+//       (finish.beacon.yieldTo). In 'pulse' style, very close = a solid buzz (continuousAt).
+//    4. Finish beacon: higher-pitched double taps pointing toward the finish
+//    5. A stand far away: the obstacle tone at its highest pitch (or slow, faint pulses)
+//    6. Nothing nearby: a soft heartbeat so the runner knows it's working (idle)
 //
 //  Left vs right
 //  -------------
@@ -67,8 +80,26 @@ export const HAPTIC_SETTINGS = {
 
   // ---- Obstacles: mic stands (and later, walls between stands) ---------------------
   obstacle: {
-    warnDistance: 3.0,     // meters: stands closer than this start buzzing
-    dangerDistance: 0.6,   // meters: at or inside this distance = maximum urgency
+    style: 'tone',         // 'tone' = Max-patch pitch tone (see top), 'pulse' = parking-sensor pulses
+    warnDistance: 3.0,     // meters: walls/stands closer than this start buzzing
+    dangerDistance: 0.6,   // meters: at or inside this distance = maximum urgency. Used by
+                           //   'pulse' style, by the beacon hand-off (yieldTo) and by the
+                           //   AR view's wall colors.
+
+    // ---- 'tone' style (from the Max 9 patch) ----
+    tone: {
+      farFreq: 129,        // Hz at warnDistance (top of the Max slider: 49 + 80)
+      nearFreq: 49,        // Hz at nearDistance and closer (bottom of the Max slider)
+      nearDistance: 0.076, // meters: 3 inches. Pitch bottoms out here.
+                           //   Pitch moves in a straight line between the two distances.
+      amp: 1,              // strength, 0..1 (the strap's own knob scales this too)
+      glide: 0.02,         // seconds to slide to a new pitch (Max: [$1 20( → line~)
+      wobbleRate: 0.8,     // Hz: speed of the slow pitch wobble (Max: cycle~ 0.8)
+      wobbleDepth: 5,      // ± Hz of wobble. 5 ≈ the Max patch (a ±1-cycle phase swing at
+                           //   0.8 Hz). 0 = steady tone.
+    },
+
+    // ---- 'pulse' style ----
     continuousAt: 0.97,    // urgency (0..1) where pulses merge into a solid buzz.
                            //   Set above 1 to never go solid (pulses only).
     // Pulses blend smoothly from `far` (just inside warnDistance) to `near` (dangerDistance).
@@ -76,6 +107,7 @@ export const HAPTIC_SETTINGS = {
     near: { amp: 1.0,  interval: 0.1, len: 0.07 },   // fast & strong
     freq: null,            // null = base frequency. Try 40 for a deeper warning.
 
+    // ---- both styles: left vs right ----
     straightAheadDeg: 15,  // within ±15° both straps buzz
     fadeDeg: 45,           // the far-side strap fades to zero over the next 45°
     behindDeg: 110,        // stands more than 110° off to the side count as "behind you"...
@@ -156,6 +188,31 @@ export function obstacleUrgency(targets, cfg = HAPTIC_SETTINGS.obstacle) {
 }
 
 /**
+ * Obstacles -> per-strap tone for 'tone' style: [left, right], each { freq, amp } or null (off).
+ * Pitch comes from DISTANCE (the Max patch mapping); left/right and behind-you only change
+ * the strength, so a wall at your side still sounds like a wall at that distance.
+ * Each strap follows the obstacle that matters most to it (closest after side weighting).
+ * @param targets [{ distance (m), bearing (deg, + = right) }]
+ */
+export function obstacleTone(targets, cfg = HAPTIC_SETTINGS.obstacle) {
+  const t = cfg.tone;
+  const out = [null, null], best = [0, 0];
+  for (const { distance, bearing } of targets) {
+    const closeness = clamp01((cfg.warnDistance - distance) / (cfg.warnDistance - t.nearDistance));
+    if (closeness <= 0) continue;
+    const behind = Math.abs(bearing) > cfg.behindDeg ? cfg.behindStrength : 1;
+    sideWeights(bearing, cfg).forEach((w, i) => {
+      const score = closeness * w * behind;
+      if (w * behind > 0.01 && score > best[i]) {
+        best[i] = score;
+        out[i] = { freq: lerp(t.farFreq, t.nearFreq, closeness), amp: t.amp * w * behind };
+      }
+    });
+  }
+  return out;
+}
+
+/**
  * Finish tag -> [leftBeacon, rightBeacon]. 0 = beacon off on that strap,
  * otherwise 0.01..1 = on, with 1 meaning "almost there".
  * @param finish { distance, bearing } or null if the finish hasn't been seen
@@ -175,7 +232,8 @@ export function finishBeacon(finish, cfg = HAPTIC_SETTINGS.finish) {
 //  Usage:
 //    const h = new Haptics();
 //    await h.start();             // must be called from a tap/click (browser audio rule)
-//    h.setUrgency(0.2, 0.8);      // obstacles, per side 0..1
+//    h.setObstacles(targets);     // obstacles [{ distance, bearing }]: sets urgency + tone
+//    h.setUrgency(0.2, 0.8);      // (lower level) obstacle urgency, per side 0..1
 //    h.setBeacon(0, 0.5);         // finish beacon, per side (0 = off)
 //    h.setAlarm(true);            // tracking-lost STOP pattern
 //    h.playFinish();              // celebration
@@ -208,15 +266,25 @@ export class Haptics {
       this.master.gain.value = this.volume;
       merger.connect(this.master).connect(ctx.destination);
 
+      // Slow LFO for the tone's pitch wobble (Max: cycle~ 0.8 into the tone's phase inlet).
+      // Shared by both straps so they wobble together; each strap has its own depth knob,
+      // which is 0 except while the obstacle tone plays.
+      this.lfo = ctx.createOscillator();
+      this.lfo.frequency.value = this.settings.obstacle.tone.wobbleRate;
+      this.lfo.start();
+
       this.sides = [0, 1].map((channel) => {   // 0 = left strap, 1 = right strap
         const osc = ctx.createOscillator();
         osc.type = 'sine';
         osc.frequency.value = this.frequency;
         const gain = ctx.createGain();
         gain.gain.value = 0;
+        const wobble = ctx.createGain();
+        wobble.gain.value = 0;
+        this.lfo.connect(wobble).connect(osc.frequency);
         osc.connect(gain).connect(merger, 0, channel);
         osc.start();
-        return { osc, gain, urgency: 0, beacon: 0, mode: 'off', next: 0, last: -10, overrideUntil: 0 };
+        return { osc, gain, wobble, urgency: 0, beacon: 0, tone: null, mode: 'off', next: 0, last: -10, overrideUntil: 0 };
       });
       this.ctx = ctx;
       this.timer = setInterval(() => this._tick(), TICK_MS);
@@ -242,6 +310,19 @@ export class Haptics {
     if (!this.sides.length) return;
     this.sides[0].urgency = clamp01(left);
     this.sides[1].urgency = clamp01(right);
+  }
+
+  /** Per-strap obstacle tone, each { freq, amp } or null. Normally set via setObstacles(). */
+  setTone(left, right) {
+    if (!this.sides.length) return;
+    this.sides[0].tone = left;
+    this.sides[1].tone = right;
+  }
+
+  /** Obstacles [{ distance, bearing }] -> urgency and tone for both straps. [] = none. */
+  setObstacles(targets) {
+    this.setUrgency(...obstacleUrgency(targets, this.settings.obstacle));
+    this.setTone(...obstacleTone(targets, this.settings.obstacle));
   }
 
   setBeacon(left, right) {
@@ -296,6 +377,8 @@ export class Haptics {
     s.gain.gain.cancelScheduledValues(at);
     s.osc.frequency.cancelScheduledValues(at);
     s.gain.gain.setTargetAtTime(0, at, 0.01);
+    s.wobble.gain.setTargetAtTime(0, at, 0.01);   // wobble only belongs to the obstacle tone
+    s.toneFreq = s.toneAmp = null;
   }
 
   _tick() {
@@ -317,6 +400,23 @@ export class Haptics {
           s.osc.frequency.setValueAtTime(p.freq, now);
           g.setTargetAtTime(p.amp, now, 0.01);
         }
+        if (p.type === 'tone') {
+          s.osc.frequency.setValueAtTime(p.freq, now);
+          s.wobble.gain.setTargetAtTime(this.settings.obstacle.tone.wobbleDepth, now, 0.02);
+        }
+      }
+      if (p.type === 'tone') {                      // follow pitch and strength as you move
+        const T = this.settings.obstacle.tone;
+        if (s.toneFreq == null || Math.abs(p.freq - s.toneFreq) > 0.1) {
+          s.osc.frequency.setTargetAtTime(p.freq, now, T.glide / 3);   // ~95% there after `glide`
+          s.toneFreq = p.freq;
+        }
+        if (s.toneAmp == null || Math.abs(p.amp - s.toneAmp) > 0.005) {
+          g.setTargetAtTime(p.amp, now, 0.01);
+          s.toneAmp = p.amp;
+        }
+        s.last = now;
+        continue;
       }
       if (p.type !== 'pulse') continue;
 
@@ -344,21 +444,28 @@ export class Haptics {
 
     if (this.quiet) return { type: 'off', key: 'off' };
     if (this.alarm) return pulse('alarm', S.alarm);
-    if (u >= o.continuousAt) return { type: 'continuous', key: 'continuous', amp: o.near.amp, freq: o.freq ?? base };
+
+    if (o.style === 'tone') {
+      // The tone gives way to the finish beacon only while every wall is still fairly far off.
+      if (s.tone && (u > b.yieldTo || !(s.beacon > 0))) return { type: 'tone', key: 'tone', ...s.tone };
+    } else if (u >= o.continuousAt) {
+      return { type: 'continuous', key: 'continuous', amp: o.near.amp, freq: o.freq ?? base };
+    }
+    const pulseStyle = o.style !== 'tone';
     const obstaclePulse = () => pulse('obstacle', {
       amp: lerp(o.far.amp, o.near.amp, u),
       len: lerp(o.far.len, o.near.len, u),
       interval: lerp(o.far.interval, o.near.interval, u),
       freq: o.freq,
     });
-    if (u > b.yieldTo) return obstaclePulse();
+    if (pulseStyle && u > b.yieldTo) return obstaclePulse();
     if (s.beacon > 0) {
       return pulse('beacon', {
         amp: b.amp, len: b.len, taps: b.taps, tapGap: b.tapGap, freq: b.freq,
         interval: lerp(b.slowInterval, b.fastInterval, s.beacon),
       });
     }
-    if (u > 0.01) return obstaclePulse();
+    if (pulseStyle && u > 0.01) return obstaclePulse();
     if (this.idlePulse) return pulse('idle', S.idle);
     return { type: 'off', key: 'off' };
   }

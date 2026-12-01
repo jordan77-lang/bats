@@ -92,7 +92,7 @@
         <button data-burst="B" disabled>Both</button>
       </div>
       <div class="row"><button id="sweep" disabled>Sweep L → R → L</button><button id="play-finish" disabled>🏁 Finish celebration</button></div>
-      <label class="field">Frequency <span class="val" id="freq-val">50 Hz</span>
+      <label class="field">Pulse frequency <span class="val" id="freq-val">50 Hz</span>
         <input type="range" id="freq" min="25" max="120" step="1" value="50"></label>
       <label class="field">Volume <span class="val" id="vol-val">100%</span>
         <input type="range" id="vol" min="0" max="1" step="0.01" value="1"></label>
@@ -102,7 +102,7 @@
       <label class="check"><input type="checkbox" id="sim" disabled> Simulate a tag</label>
       <label class="check"><input type="checkbox" id="sim-finish"> It's the finish tag (feel the beacon instead of a warning)</label>
       <label class="field">Distance <span class="val" id="sim-d-val">2.0 m</span>
-        <input type="range" id="sim-d" min="0.2" max="3.5" step="0.05" value="2"></label>
+        <input type="range" id="sim-d" min="0.05" max="3.5" step="0.01" value="2"></label>
       <label class="field">Direction <span class="val" id="sim-b-val">straight ahead</span>
         <input type="range" id="sim-b" min="-90" max="90" step="1" value="0"></label>
       <div class="meter"><span>L</span><div class="bar"><i id="m-l"></i></div><span>R</span><div class="bar"><i id="m-r"></i></div></div>
@@ -155,7 +155,7 @@
 // - Camera texture -> small RGBA buffer: render to a framebuffer + gl.readPixels (WebGL 1.0 spec,
 //   https://registry.khronos.org/webgl/specs/latest/1.0/)
 // - Tag detection: js-aruco2 (see js/aruco-worker.js). Geometry: see js/tagmath.js.
-import { Haptics, HAPTIC_SETTINGS, obstacleUrgency, finishBeacon } from './js/haptics.js';
+import { Haptics, HAPTIC_SETTINGS, obstacleUrgency, obstacleTone, finishBeacon } from './js/haptics.js';
 const FINISH = HAPTIC_SETTINGS.finish;
 import { locateTag, relativeToCamera } from './js/tagmath.js';
 import { tagInfo, wallEnds, closestPoint, FEET, AR_VIEW } from './js/course.js';
@@ -249,7 +249,7 @@ $('freq').addEventListener('input', () => { $('freq-val').textContent = $('freq'
 $('vol').addEventListener('input', () => { $('vol-val').textContent = Math.round($('vol').value * 100) + '%'; haptics.ctx && haptics.setVolume(+$('vol').value); });
 $('idle').addEventListener('change', () => (haptics.idlePulse = $('idle').checked));
 
-// Distance + direction → strap strength lives in js/haptics.js (obstacleUrgency / finishBeacon),
+// Distance + direction → strap strength lives in js/haptics.js (obstacleUrgency / obstacleTone / finishBeacon),
 // so tuning HAPTIC_SETTINGS there changes both the simulator and the AR test.
 function showMeters(l, r) { $('m-l').style.width = l * 100 + '%'; $('m-r').style.width = r * 100 + '%'; }
 const dirText = (b) => Math.abs(b) < 5 ? 'straight ahead' : `${Math.abs(Math.round(b))}° ${b < 0 ? 'left' : 'right'}`;
@@ -257,14 +257,18 @@ const dirText = (b) => Math.abs(b) < 5 ? 'straight ahead' : `${Math.abs(Math.rou
 function updateSim() {
   const d = +$('sim-d').value, b = +$('sim-b').value;
   const asFinish = $('sim-finish').checked;
-  $('sim-d-val').textContent = d.toFixed(2) + ' m';
-  $('sim-b-val').textContent = dirText(b);
   const target = [{ distance: d, bearing: b }];
   const on = $('sim').checked;
-  const [ul, ur] = on && !asFinish ? obstacleUrgency(target) : [0, 0];
+  const obstacles = on && !asFinish ? target : [];
+  const [ul, ur] = obstacleUrgency(obstacles);
   const [bl, br] = on && asFinish ? finishBeacon(target[0]) : [0, 0];
+  // In 'tone' style, show the pitch the straps play at this distance (HAPTIC_SETTINGS.obstacle.tone).
+  const tone = obstacleTone(target).find(Boolean);
+  const pitch = HAPTIC_SETTINGS.obstacle.style === 'tone' && !asFinish && tone ? ` · ${Math.round(tone.freq)} Hz tone` : '';
+  $('sim-d-val').textContent = `${d.toFixed(2)} m (${Math.round(d / FEET * 12)} in)${pitch}`;
+  $('sim-b-val').textContent = dirText(b);
   showMeters(Math.max(ul, bl), Math.max(ur, br));
-  if (haptics.ctx && !inAR) { haptics.setUrgency(ul, ur); haptics.setBeacon(bl, br); }
+  if (haptics.ctx && !inAR) { haptics.setObstacles(obstacles); haptics.setBeacon(bl, br); }
 }
 ['sim', 'sim-d', 'sim-b', 'sim-finish'].forEach((id) => $(id).addEventListener('input', updateSim));
 updateSim();
@@ -335,7 +339,7 @@ function onSessionEnd() {
   worker?.terminate(); worker = null;
   document.body.classList.remove('in-ar');
   haptics.setAlarm(false);
-  haptics.setUrgency(0, 0);
+  haptics.setObstacles([]);
   haptics.setBeacon(0, 0);
   haptics.quiet = false;
   updateSim();
@@ -499,7 +503,7 @@ function updateTagHaptics(all) {
   }
 
   if (!haptics.ctx) return;
-  if (!buzzOn) { haptics.setAlarm(false); haptics.setUrgency(0, 0); haptics.setBeacon(0, 0); return; }
+  if (!buzzOn) { haptics.setAlarm(false); haptics.setObstacles([]); haptics.setBeacon(0, 0); return; }
 
   if (finished) {
     const repeat = FINISH.celebrate.repeatEverySec;
@@ -508,7 +512,7 @@ function updateTagHaptics(all) {
   }
 
   haptics.setAlarm(tracking === 'lost');
-  haptics.setUrgency(...obstacleUrgency(obstacles));
+  haptics.setObstacles(obstacles);
   haptics.setBeacon(...(finished ? [0, 0] : finishBeacon(finishTag)));
 }
 
