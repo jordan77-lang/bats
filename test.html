@@ -147,6 +147,14 @@
 </div>
 
 <script type="module">
+// Sources and references (code written for this project, following these specs and patterns)
+// - AR session, reference spaces, frame loop: W3C WebXR Device API, https://www.w3.org/TR/webxr/
+// - Camera frames via XRWebGLBinding.getCameraImage(view.camera): WebXR Raw Camera Access,
+//   https://immersive-web.github.io/raw-camera-access/
+// - On-screen HUD during AR: WebXR DOM Overlays, https://immersive-web.github.io/dom-overlays/
+// - Camera texture -> small RGBA buffer: render to a framebuffer + gl.readPixels (WebGL 1.0 spec,
+//   https://registry.khronos.org/webgl/specs/latest/1.0/)
+// - Tag detection: js-aruco2 (see js/aruco-worker.js). Geometry: see js/tagmath.js.
 import { Haptics, HAPTIC_SETTINGS, obstacleUrgency, finishBeacon } from './js/haptics.js';
 const FINISH = HAPTIC_SETTINGS.finish;
 import { locateTag, relativeToCamera } from './js/tagmath.js';

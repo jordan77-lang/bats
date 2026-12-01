@@ -1,6 +1,13 @@
 // Draws the remembered walls, posts and finish into the AR camera view, for sighted helpers
 // checking the course (the runner is blindfolded). Plain WebGL, no libraries.
 //
+// Sources and references (code written for this project, following these patterns)
+// - Per-view rendering with layer.getViewport(view), view.projectionMatrix and
+//   view.transform.inverse.matrix: W3C WebXR Device API, https://www.w3.org/TR/webxr/ and the
+//   Immersive Web Working Group samples, https://github.com/immersive-web/webxr-samples
+// - Premultiplied-alpha blending (gl.ONE, gl.ONE_MINUS_SRC_ALPHA) over the camera view:
+//   MDN WebGL best practices, https://developer.mozilla.org/en-US/docs/Web/API/WebGL_API/WebGL_best_practices
+//
 // Shapes (positions in the WebXR reference space, meters):
 //   { kind: 'wall',   a: {x,z}, b: {x,z}, center: {x,z}, y0, y1, urgency }
 //   { kind: 'post',   center: {x,z}, y0, y1, urgency }

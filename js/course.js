@@ -19,6 +19,9 @@
 //
 //  Any other tag ID (not in a group, not the finish) counts as a single post: just the stand.
 //  The finish tag ID is set in js/haptics.js (HAPTIC_SETTINGS.finish.tagId).
+//
+//  Sources: closestPoint() is the standard projection of a point onto a line segment
+//  (clamped vector projection). Everything else here is project-specific configuration.
 // =====================================================================================
 
 import { HAPTIC_SETTINGS } from './haptics.js';

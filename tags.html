@@ -67,6 +67,8 @@
 <script src="https://cdn.jsdelivr.net/npm/js-aruco2@2.0.0/src/cv.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/js-aruco2@2.0.0/src/aruco.js"></script>
 <script type="module">
+  // Sources: tag artwork from js-aruco2's AR.Dictionary.generateSVG() (MIT, Damiano Falcioni),
+  // https://github.com/damianofalcioni/js-aruco2 — ARUCO_MIP_36h12 dictionary from ArUco (see js/aruco-worker.js).
   import { HAPTIC_SETTINGS } from './js/haptics.js';
   import { WALL_GROUPS, tagInfo, courseTagIds } from './js/course.js';
   const FINISH_ID = HAPTIC_SETTINGS.finish.tagId;

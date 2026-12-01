@@ -33,3 +33,31 @@ reads ArUco tags on mic stands, remembers where each stand is, and drives two Wo
 - `js/tagmath.js`: tag corners → world position (via the WebXR camera's projection + pose), distance and bearing
 
 No build step. Static files, served by GitHub Pages over HTTPS, which WebXR and camera access require.
+
+## Credits and inspiration
+
+The inspiration for this project, and its approach to phone-based tracking, come from work done in:
+
+- [Mesquite Mocap (mesquite.cc)](https://github.com/Mesquite-Mocap/mesquite.cc): democratizing real-time motion capture with affordable, open-source, networked IMU hardware and WebXR
+- [Galleryupdate](https://github.com/jordan77-lang/Galleryupdate)
+- [Timbrechoir](https://github.com/jordan77-lang/Timbrechoir)
+
+### Libraries (loaded unmodified from jsDelivr)
+
+- [js-aruco2](https://github.com/damianofalcioni/js-aruco2) v2.0.0 by Damiano Falcioni (MIT): ArUco tag detection and tag artwork.
+  A fork of [js-aruco](https://github.com/jcmellado/js-aruco) by Juan Mellado (MIT), a JavaScript port of
+  [ArUco](https://www.uco.es/investiga/grupos/ava/portfolio/aruco/) (University of Córdoba)
+- [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) v1.4.4 by Kazuhiko Arase (MIT): the home-page QR code
+
+### Methods and references
+
+The code was written for this project, following these specs, articles and methods. Each file's header comment lists what it draws on.
+
+- W3C [WebXR Device API](https://www.w3.org/TR/webxr/), [WebXR Raw Camera Access](https://immersive-web.github.io/raw-camera-access/),
+  [WebXR DOM Overlays](https://immersive-web.github.io/dom-overlays/), and the [Immersive Web samples](https://github.com/immersive-web/webxr-samples)
+- W3C [Web Audio API](https://www.w3.org/TR/webaudio/); Chris Wilson, ["A Tale of Two Clocks"](https://web.dev/articles/audio-scheduling) (pulse scheduling)
+- ARUCO_MIP_36h12 dictionary: Garrido-Jurado, Muñoz-Salinas, Madrid-Cuevas & Medina-Carnicer,
+  "Generation of fiducial marker dictionaries using Mixed Integer Linear Programming", *Pattern Recognition* 51 (2016)
+- Homography (DLT): Hartley & Zisserman, *Multiple View Geometry in Computer Vision*, 2nd ed. (2004), ch. 4
+- Tag orientation from a homography: Z. Zhang, "A flexible new technique for camera calibration", *IEEE TPAMI* 22(11), 2000
+- [Woojer Strap 3 manual](https://www.woojer.com/pages/strap-3-manual) (wiring and volume)

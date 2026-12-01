@@ -1,5 +1,20 @@
 // Geometry: detected tag corners (pixels) -> world-space position.
 //
+// Sources and references (code written for this project, following these methods)
+// ---------------------------------------------------------------------------------
+// - Camera model / unprojection with view.projectionMatrix and view.transform:
+//   W3C WebXR Device API, https://www.w3.org/TR/webxr/
+//   WebXR Raw Camera Access (camera image aligned with the XRView):
+//   https://immersive-web.github.io/raw-camera-access/
+// - Distance from a known tag size: pinhole camera / similar triangles.
+// - Homography from 4 point pairs (DLT with h33 = 1): R. Hartley & A. Zisserman,
+//   "Multiple View Geometry in Computer Vision", 2nd ed., Cambridge University Press, 2004, ch. 4.
+// - Rotation (tag axes) from a homography with known intrinsics: Z. Zhang, "A flexible new
+//   technique for camera calibration", IEEE Trans. PAMI 22(11), 2000.
+// - Tag center as the intersection of the diagonals: standard line–line intersection formula.
+// - Linear solve: Gaussian elimination with partial pivoting (standard numerical method).
+// - Matrix math via DOMMatrix: W3C Geometry Interfaces, https://www.w3.org/TR/geometry-1/
+//
 // The camera image from WebXR camera-access lines up exactly with the XRView, so the view's
 // projection matrix doubles as the camera intrinsics and view.transform is the camera pose.
 

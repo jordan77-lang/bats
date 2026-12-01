@@ -2,6 +2,16 @@
 //  HAPTICS: what the runner feels through the two Woojer straps
 // =====================================================================================
 //
+//  Sources and references (code written for this project, following these methods)
+//  ---------------------------------------------------------------------------------
+//  - Look-ahead pulse scheduler (a setInterval timer that queues Web Audio events slightly
+//    ahead of time): Chris Wilson, "A Tale of Two Clocks", https://web.dev/articles/audio-scheduling
+//  - Left/right routing with ChannelMergerNode, envelopes with setTargetAtTime():
+//    W3C Web Audio API, https://www.w3.org/TR/webaudio/ and MDN Web Audio API docs,
+//    https://developer.mozilla.org/en-US/docs/Web/API/Web_Audio_API
+//  - Strap wiring and volume advice: Woojer Strap 3 manual, https://www.woojer.com/pages/strap-3-manual
+//  - Faster pulses as you get closer: modeled on car parking-sensor behavior (concept only).
+//
 //  QUICK START: to change how something feels, edit HAPTIC_SETTINGS below and reload
 //  the page. You shouldn't need to touch the engine code further down.
 //
