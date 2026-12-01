@@ -29,9 +29,14 @@
   <h1>🦇 Brigade of Bats</h1>
   <p>Run an obstacle course blindfolded. A chest-mounted Android phone reads tags on mic stands and buzzes left and right haptic straps as you get close.</p>
   <div class="qr-card">
-    <div class="qr" id="qr" role="img" aria-label="QR code linking to the hardware test page"></div>
-    <div><b>Scan with the phone</b><span>Opens the hardware test in Chrome on the phone you'll wear.<br><span id="qr-url"></span></span></div>
+    <div class="qr" id="qr-run" role="img" aria-label="QR code linking to the run page"></div>
+    <div><b>🏃 Run the maze</b><span>Scan with the phone you'll wear. Just Start, Stop and Reset.<br><span id="qr-run-url"></span></span></div>
   </div>
+  <div class="qr-card">
+    <div class="qr" id="qr-test" role="img" aria-label="QR code linking to the hardware test page"></div>
+    <div><b>🔧 Hardware test</b><span>Scan to check the phone, straps and tag readings, and to set the tag size.<br><span id="qr-test-url"></span></span></div>
+  </div>
+  <a class="card" href="run.html"><b>Run the maze →</b><span>Start, Stop and Reset for running the course.</span></a>
   <a class="card" href="test.html"><b>Hardware test →</b><span>Check the phone, the left/right straps, and tag distance readings.</span></a>
   <a class="card" href="tags.html"><b>Print stand tags →</b><span>One large tag per page, ready to clip to a mic stand.</span></a>
   <p style="font-size:.9rem">Needs Chrome on Android with Google Play Services for AR.</p>
@@ -39,17 +44,21 @@
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script>
   // QR code: qrcode-generator v1.4.4 by Kazuhiko Arase (MIT), https://github.com/kazuhikoarase/qrcode-generator
-  // QR points at test.html on whatever host serves this page (GitHub Pages, a fork, etc.).
-  const url = new URL('test.html', location.href).href;
-  document.getElementById('qr-url').textContent = url;
-  try {
-    const qr = qrcode(0, 'M');
-    qr.addData(url);
-    qr.make();
-    document.getElementById('qr').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
-  } catch (e) {
-    document.getElementById('qr').textContent = 'QR unavailable';
+  // QR codes point at pages on whatever host serves this one (GitHub Pages, a fork, etc.).
+  function drawQr(page, id) {
+    const url = new URL(page, location.href).href;
+    document.getElementById(id + '-url').textContent = url;
+    try {
+      const qr = qrcode(0, 'M');
+      qr.addData(url);
+      qr.make();
+      document.getElementById(id).innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+    } catch (e) {
+      document.getElementById(id).textContent = 'QR unavailable';
+    }
   }
+  drawQr('run.html', 'qr-run');
+  drawQr('test.html', 'qr-test');
 </script>
 </body>
 </html>

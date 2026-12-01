@@ -11,7 +11,8 @@ pulse style is also available.
 | Page | What it's for |
 |---|---|
 | `index.html` | Landing page |
-| `test.html` | Hardware test: phone support, left/right strap wiring, obstacle simulator, live tag distance in AR |
+| `run.html` | Running the maze: Start, Stop, Reset and a clock. Second QR code on the home page |
+| `test.html` | Hardware test: phone support, left/right strap wiring, obstacle simulator, live tag distance in AR, tag size setting |
 | `tags.html` | Printable tags, one per page |
 
 ## Hardware
@@ -19,7 +20,9 @@ pulse style is also available.
 - Android phone with Chrome and Google Play Services for AR (iPhone Safari has no WebXR AR)
 - Two Woojer Strap 3 units
 - Phone 3.5 mm jack (or USB-C → 3.5 mm adapter with DAC) → 3.5 mm-to-2×RCA cable → two RCA-female-to-3.5 mm-male adapters → one strap each
-- Phone chest mount, camera facing out, tilted down 5–10°
+- Phone chest mount, camera facing out, tilted down 5–10°, mounted **sideways (landscape)**: the AR camera view is
+  cropped to the screen's shape, so landscape sees roughly twice as wide as portrait. Turn on auto-rotate so the
+  on-screen text reads the right way up. WebXR can't zoom or switch to the ultrawide lens; ARCore always uses the main camera.
 - Mic stands with tags at about the same height as the phone camera. Each tag is a wall of a set width
   centered on its stand, running along the tag's face: 2a–2e = 2 ft, 3a–3e = 3 ft, 5a–5e = 5 ft, 8a–8e = 8 ft, 10a–10e = 10 ft
   (edit the sets in `js/course.js`)
@@ -33,6 +36,8 @@ pulse style is also available.
 - `js/arwalls.js`: draws remembered walls, posts and the finish into the AR camera view (for sighted helpers)
 - `js/aruco-worker.js`: ArUco detection in a Web Worker ([js-aruco2](https://github.com/damianofalcioni/js-aruco2), MIP 36h12 dictionary)
 - `js/tagmath.js`: tag corners → world position (via the WebXR camera's projection + pose), distance and bearing
+- `js/runner.js`: the AR course engine shared by `run.html` and `test.html`: camera session, tag memory (pinned with WebXR anchors), finish line, driving the straps
+- `js/wakelock.js`: keeps the screen from timing out on `run.html` and `test.html` ([Screen Wake Lock API](https://www.w3.org/TR/screen-wake-lock/))
 
 No build step. Static files, served by GitHub Pages over HTTPS, which WebXR and camera access require.
 
@@ -56,7 +61,7 @@ The inspiration for this project, and its approach to phone-based tracking, come
 The code was written for this project, following these specs, articles and methods. Each file's header comment lists what it draws on.
 
 - W3C [WebXR Device API](https://www.w3.org/TR/webxr/), [WebXR Raw Camera Access](https://immersive-web.github.io/raw-camera-access/),
-  [WebXR DOM Overlays](https://immersive-web.github.io/dom-overlays/), and the [Immersive Web samples](https://github.com/immersive-web/webxr-samples)
+  [WebXR DOM Overlays](https://immersive-web.github.io/dom-overlays/), [WebXR Anchors](https://immersive-web.github.io/anchors/) (keeping remembered stands in place), and the [Immersive Web samples](https://github.com/immersive-web/webxr-samples)
 - W3C [Web Audio API](https://www.w3.org/TR/webaudio/); Chris Wilson, ["A Tale of Two Clocks"](https://web.dev/articles/audio-scheduling) (pulse scheduling)
 - ARUCO_MIP_36h12 dictionary: Garrido-Jurado, Muñoz-Salinas, Madrid-Cuevas & Medina-Carnicer,
   "Generation of fiducial marker dictionaries using Mixed Integer Linear Programming", *Pattern Recognition* 51 (2016)

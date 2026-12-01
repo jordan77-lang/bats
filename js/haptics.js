@@ -125,7 +125,7 @@ export const HAPTIC_SETTINGS = {
   // ---- Finish line ------------------------------------------------------------------
   finish: {
     tagId: 100,            // which tag ID is the finish (print it from tags.html)
-    reachDistance: 0.8,    // meters: closer than this counts as "finished"
+    reachDistance: 0.457,  // meters: closer than this counts as "finished" (0.457 m = 1.5 ft)
     quietAfterFinish: true,// after finishing, stop all other buzzing
 
     // Beacon: guides the runner toward the finish once it has been seen.
@@ -144,15 +144,23 @@ export const HAPTIC_SETTINGS = {
 
     // Celebration: plays on reaching the finish.
     celebrate: {
-      repeatEverySec: 0,   // 0 = play once. e.g. 4 = repeat every 4 s while standing at the finish
+      repeatEverySec: 4,   // replay every 4 s (the tune is ~2.3 s) until a helper taps Reset,
+                           //   Buzz: off or Exit. 0 = play once.
       alternate: false,    // true = steps ping-pong between left and right straps
       // Each step: buzz for `on` seconds at `freq` Hz and `amp` strength, then pause `off` seconds.
-      // Default is a rising "ta-ta-ta-daaa". Add, remove, or reorder steps freely.
+      // Default is "Shave and a haircut ... two bits" (the traditional knock tune).
+      // Rhythm: ♩ ♪♪ ♩ ♩ (rest) ♩ ♩ at one beat = 0.32 s. Pitches follow the tune's
+      // melody (C G G A G – B C) scaled down into the straps' range, with C = 80 Hz.
+      // To change the speed, scale every on/off by the same amount.
+      // Add, remove, or reorder steps freely.
       steps: [
-        { on: 0.12, off: 0.08, freq: 45, amp: 1 },
-        { on: 0.12, off: 0.08, freq: 60, amp: 1 },
-        { on: 0.12, off: 0.08, freq: 75, amp: 1 },
-        { on: 0.9,  off: 0,    freq: 90, amp: 1 },
+        { on: 0.20, off: 0.12, freq: 80, amp: 1 },   // Shave  (C)
+        { on: 0.10, off: 0.06, freq: 60, amp: 1 },   // and    (G)
+        { on: 0.10, off: 0.06, freq: 60, amp: 1 },   // a      (G)
+        { on: 0.20, off: 0.12, freq: 67, amp: 1 },   // hair-  (A)
+        { on: 0.20, off: 0.44, freq: 60, amp: 1 },   // -cut   (G), then a one-beat rest
+        { on: 0.20, off: 0.12, freq: 75, amp: 1 },   // two    (B)
+        { on: 0.35, off: 0,    freq: 80, amp: 1 },   // bits!  (C)
       ],
     },
   },

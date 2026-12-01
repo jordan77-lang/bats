@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bats: Run the maze</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #181b22; --line: #2a2f3a; --text: #e8eaf0; --muted: #9aa1b2;
+    --accent: #6ea8ff; --ok: #4cc38a; --bad: #f06a6a; --hud-bg: rgba(10, 12, 16, 0.78);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #app { max-width: 640px; margin: 0 auto; padding: 20px 16px 40px; }
+  h1 { font-size: 1.4rem; margin: 0 0 12px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 16px; }
+  #timer { font-size: 3.2rem; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  #status { color: var(--muted); margin: 4px 0 0; min-height: 1.45em; }
+  #status b { color: var(--text); }
+  #status .lost { color: var(--bad); }
+  #finish-banner { font-size: 1.5rem; font-weight: 800; color: var(--ok); margin-top: 8px; }
+  #finish-banner:empty { display: none; }
+  .buttons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 16px; }
+  button { font: inherit; font-size: 1.15rem; font-weight: 700; color: var(--text); background: #262b36;
+    border: 1px solid var(--line); border-radius: 14px; min-height: 64px; cursor: pointer; }
+  button:disabled { opacity: .35; }
+  #start { background: var(--ok); color: #06140d; border-color: transparent; }
+  #stop { background: var(--bad); color: #1a0707; border-color: transparent; }
+  .notes { color: var(--muted); font-size: .9rem; margin-top: 16px; }
+  .notes p { margin: 6px 0; }
+  a { color: var(--accent); }
+
+  /* ---- running (AR camera view behind the page) ---- */
+  body.in-ar, body.in-ar #app { background: transparent !important; }
+  body.in-ar h1, body.in-ar .notes { display: none; }
+  body.in-ar #app { max-width: none; padding: 0; }
+  body.in-ar .panel { position: fixed; left: 8px; right: 8px; bottom: max(8px, env(safe-area-inset-bottom));
+    background: var(--hud-bg); backdrop-filter: blur(4px); }
+  @media (orientation: landscape) {
+    body.in-ar .panel { left: auto; width: min(70vw, 560px); padding: 10px 14px; }
+    body.in-ar #timer { font-size: 2.4rem; }
+    body.in-ar .buttons { margin-top: 10px; }
+    body.in-ar button { min-height: 52px; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <h1>🦇 Run the maze</h1>
+  <div class="panel">
+    <div id="timer">0:00</div>
+    <div id="status">Checking the phone…</div>
+    <div id="finish-banner"></div>
+    <div class="buttons">
+      <button id="start" disabled>Start</button>
+      <button id="stop" disabled>Stop</button>
+      <button id="reset" disabled>Reset</button>
+    </div>
+  </div>
+  <div class="notes">
+    <p><b>Start</b> opens the camera and the straps and starts the clock. <b>Stop</b> ends the run.
+      <b>Reset</b> forgets the course and restarts the clock for the next runner, without leaving the camera.</p>
+    <p>Before starting: straps plugged in and switched on, phone volume at max, phone mounted sideways on the chest.</p>
+    <p id="settings"></p>
+    <p id="wake"></p>
+  </div>
+</div>
+
+<script type="module">
+// Running the maze: just Start / Stop / Reset. Everything else is in js/runner.js (shared with
+// test.html); haptic feel is set in js/haptics.js; tag meanings in js/course.js.
+import { Haptics } from './js/haptics.js';
+import { CourseRunner, fmtTime } from './js/runner.js';
+import { keepScreenOn } from './js/wakelock.js';
+
+const $ = (id) => document.getElementById(id);
+
+// Tag size and detection resolution are set on the hardware test page (remembered per phone).
+const saved = (k, d) => { try { const v = localStorage.getItem('bats.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } };
+const tagSizeCm = +saved('tagSizeCm', 16);
+const resolution = +saved('res', '640');
+$('settings').innerHTML = `Tag size ${tagSizeCm} cm · detection ${resolution} px. Change these in the <a href="test.html">hardware test</a>.`;
+
+const haptics = new Haptics();   // path-clear heartbeat on, so the runner can feel it's working
+const runner = new CourseRunner({ haptics, overlayRoot: $('app'), tagSizeCm: () => tagSizeCm, resolution: () => resolution });
+
+keepScreenOn((on, err) => {
+  $('wake').textContent = on ? '✓ The screen will stay on.'
+    : err ? `⚠ Couldn't keep the screen on (${err.message}). Set a long screen timeout in Android settings.` : '';
+});
+
+function setButtons() {
+  $('start').disabled = runner.inAR || !arSupported;
+  $('stop').disabled = !runner.inAR;
+  $('reset').disabled = !runner.inAR;
+}
+
+let arSupported = false;
+(async () => {
+  if (!navigator.xr) { $('status').textContent = 'This browser has no WebXR AR. Use Chrome on an Android phone.'; return; }
+  try { arSupported = await navigator.xr.isSessionSupported('immersive-ar'); } catch {}
+  $('status').textContent = arSupported ? 'Ready. Tap Start.' : 'AR not supported here. Update Chrome and Google Play Services for AR.';
+  setButtons();
+})();
+
+function showStatus() {
+  $('timer').textContent = fmtTime(runner.elapsed());
+  const t = runner.tracking;
+  const track = t === 'ok' ? 'Tracking OK' : t === 'lost' ? '<span class="lost">Tracking LOST: stand still</span>'
+    : t === 'limited' ? '<span class="lost">Tracking limited</span>' : 'Starting…';
+  const n = runner.tags.size;
+  $('status').innerHTML = `${track} · <b>${n}</b> ${n === 1 ? 'stand' : 'stands'} remembered`;
+}
+
+$('start').addEventListener('click', async () => {
+  $('start').disabled = true;
+  haptics.start();   // same tap unlocks audio
+  try {
+    await runner.start();
+  } catch (e) {
+    $('status').textContent = `Couldn't start the camera (${e.message}).`;
+    setButtons();
+    return;
+  }
+  $('finish-banner').textContent = '';
+  document.body.classList.add('in-ar');
+  setButtons();
+  showStatus();
+});
+$('stop').addEventListener('click', () => runner.stop());
+$('reset').addEventListener('click', () => { runner.reset(); $('finish-banner').textContent = ''; showStatus(); });
+// Taps on the buttons shouldn't count as AR "select" input.
+$('app').addEventListener('beforexrselect', (e) => e.preventDefault());
+
+runner.onTick = showStatus;
+runner.onFinish = (s) => { $('finish-banner').textContent = `🏁 FINISHED in ${fmtTime(s)}`; };
+runner.onEnd = () => {
+  document.body.classList.remove('in-ar');
+  $('status').textContent = runner.finished ? 'Run over. Tap Start for the next runner.' : 'Stopped. Tap Start to run again.';
+  setButtons();
+};
+</script>
+</body>
+</html>

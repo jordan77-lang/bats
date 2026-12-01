@@ -68,6 +68,15 @@
   #thumb.show { display: block; }
   #map { position: fixed; left: 8px; bottom: 76px; width: 180px; height: 180px; background: var(--hud-bg); border-radius: 12px; }
   .kind { font-size: .72rem; font-weight: 400; color: var(--muted); }
+  /* Phone mounted sideways (landscape) for a wider view: keep the panels out of the middle. */
+  @media (orientation: landscape) {
+    .hud-panel { left: auto; width: min(48vw, 440px); max-height: calc(100vh - 80px); overflow-y: auto; font-size: .8rem; padding: 8px 10px; }
+    td.big { font-size: 1rem; }
+    #map { width: 140px; height: 140px; bottom: 64px; }
+    #thumb { right: auto; left: 156px; bottom: 64px; }
+    .hud-buttons { left: auto; width: min(60vw, 520px); }
+    .hud-buttons button { padding: 8px 4px; }
+  }
   #finish-banner:empty { display: none; }
   #finish-banner { font-size: 1.4rem; font-weight: 800; color: var(--ok); margin-bottom: 6px; }
 </style>
@@ -118,9 +127,10 @@
         <select id="res"><option value="480">480 px (fast)</option><option value="640" selected>640 px</option><option value="960">960 px (longer range)</option></select></label>
       <label class="check"><input type="checkbox" id="buzz-tags" checked> Buzz straps for nearby tags</label>
       <div class="row"><button class="primary" id="ar-start">Start AR tag test</button></div>
-      <p class="note">Point the camera at a tag. You'll see its ID, distance and direction. Tags stay remembered after they leave the view, so walking around tests tracking too.</p>
+      <p class="note">📱 For a wider view, mount the phone <b>sideways (landscape)</b>: it sees roughly twice as wide as upright. Turn on auto-rotate and turn the phone before tapping Start; the "Camera" line in the AR screen shows how many degrees wide the view is.</p>
+      <p class="note">Point the camera at a tag. You'll see its ID, distance and direction. Tags stay remembered after they leave the view (until Reset or Exit), pinned to ARCore anchors so they stay put as tracking corrects itself. The map zooms out to show every remembered wall; the table lists the 6 nearest.</p>
       <p class="note">🧱 Each tag is a wall of a set width (5c = 5 ft), centered on its stand and running along the tag's face. The map in the corner shows where the phone thinks each wall is; walk up close to a tag to sharpen its angle. Edit the sets in <code>js/course.js</code>.</p>
-      <p class="note">🏁 Tag <b id="finish-id"></b> is the finish line: it guides you with a double-tap beacon and plays the celebration when you reach it. Change it in <code>js/haptics.js</code>.</p>
+      <p class="note">🏁 Tag <b id="finish-id"></b> is the finish line: it guides you with a double-tap beacon and buzzes "Shave and a haircut… two bits" when you get within 1.5 ft of it. Change it in <code>js/haptics.js</code>.</p>
     </section>
   </div>
 
@@ -135,7 +145,7 @@
       </table>
     </div>
     <canvas id="thumb"></canvas>
-    <canvas id="map" title="Top-down map: you are the blue arrow, 1 m grid"></canvas>
+    <canvas id="map" title="Top-down map: you are the blue arrow. Zooms out to show every remembered wall."></canvas>
     <div class="hud-buttons">
       <button id="hud-buzz">Buzz: on</button>
       <button id="hud-walls">Walls: on</button>
@@ -147,30 +157,25 @@
 </div>
 
 <script type="module">
-// Sources and references (code written for this project, following these specs and patterns)
-// - AR session, reference spaces, frame loop: W3C WebXR Device API, https://www.w3.org/TR/webxr/
-// - Camera frames via XRWebGLBinding.getCameraImage(view.camera): WebXR Raw Camera Access,
-//   https://immersive-web.github.io/raw-camera-access/
+// The AR session, tag memory and strap logic live in js/runner.js (shared with run.html).
+// This page adds the hardware checks, strap tests, simulator and the detailed AR readout.
 // - On-screen HUD during AR: WebXR DOM Overlays, https://immersive-web.github.io/dom-overlays/
-// - Camera texture -> small RGBA buffer: render to a framebuffer + gl.readPixels (WebGL 1.0 spec,
-//   https://registry.khronos.org/webgl/specs/latest/1.0/)
-// - Tag detection: js-aruco2 (see js/aruco-worker.js). Geometry: see js/tagmath.js.
 import { Haptics, HAPTIC_SETTINGS, obstacleUrgency, obstacleTone, finishBeacon } from './js/haptics.js';
+import { relativeToCamera } from './js/tagmath.js';
+import { tagInfo, FEET } from './js/course.js';
+import { CourseRunner, fmtTime } from './js/runner.js';
+import { keepScreenOn } from './js/wakelock.js';
 const FINISH = HAPTIC_SETTINGS.finish;
-import { locateTag, relativeToCamera } from './js/tagmath.js';
-import { tagInfo, wallEnds, closestPoint, FEET, AR_VIEW } from './js/course.js';
-import { createWallRenderer } from './js/arwalls.js';
 
 const $ = (id) => document.getElementById(id);
 const haptics = new Haptics({ idlePulse: false });
-
-// AR state (declared up front because the strap simulator checks inAR)
-let inAR = false, session = null, gl = null, binding = null, refSpace = null, grabber = null;
-let worker = null, busy = false, inflight = null, frameNo = 0, rafCount = 0, lastCamPose = null;
-let tracking = 'starting', cameraInfo = '', detectMs = 0, detectTimes = [];
-let flipLocked = null, flipToggle = false, showThumb = false, buzzOn = true;
-let courseStart = 0, finished = false, finishTime = 0, lastCelebrate = 0;
-let wallRenderer = null, showWalls = true;
+const runner = new CourseRunner({
+  haptics,
+  overlayRoot: $('app'),
+  tagSizeCm: () => +$('tag-size').value,
+  resolution: () => +$('res').value,
+});
+let showThumb = false;
 
 // ---------- settings (remembered per phone) ----------
 const store = {
@@ -190,6 +195,7 @@ const CHECKS = {
   xr: 'WebXR augmented reality',
   cam: 'Camera access in AR',
   audio: 'Audio output',
+  wake: 'Screen stays on',
 };
 for (const [k, title] of Object.entries(CHECKS)) {
   $('checks').insertAdjacentHTML('beforeend',
@@ -222,6 +228,10 @@ async function runChecks() {
   }
 }
 runChecks();
+keepScreenOn((on, err) => setCheck('wake', on ? 'ok' : err ? 'warn' : 'wait',
+  on ? 'The screen won\'t time out while this page is open.'
+     : err ? `Couldn't keep the screen on (${err.message}). Set a long screen timeout in Android settings.`
+     : 'Paused while the page is hidden; tap the page to turn it back on.'));
 
 // ---------- 2. straps ----------
 async function startAudio() {
@@ -268,268 +278,70 @@ function updateSim() {
   $('sim-d-val').textContent = `${d.toFixed(2)} m (${Math.round(d / FEET * 12)} in)${pitch}`;
   $('sim-b-val').textContent = dirText(b);
   showMeters(Math.max(ul, bl), Math.max(ur, br));
-  if (haptics.ctx && !inAR) { haptics.setObstacles(obstacles); haptics.setBeacon(bl, br); }
+  if (haptics.ctx && !runner.inAR) { haptics.setObstacles(obstacles); haptics.setBeacon(bl, br); }
 }
 ['sim', 'sim-d', 'sim-b', 'sim-finish'].forEach((id) => $(id).addEventListener('input', updateSim));
 updateSim();
 $('play-finish').addEventListener('click', () => haptics.playFinish());
 
 // ---------- 3. AR tag test ----------
-const freeBuffers = [];
-const tags = new Map();   // id -> { world, lastSeen, hd }
-
 $('ar-start').addEventListener('click', startAR);
-$('hud-exit').addEventListener('click', () => session?.end());
-$('hud-clear').addEventListener('click', resetCourse);
-$('hud-walls').addEventListener('click', () => { showWalls = !showWalls; $('hud-walls').textContent = 'Walls: ' + (showWalls ? 'on' : 'off'); });
+$('hud-exit').addEventListener('click', () => runner.stop());
+$('hud-clear').addEventListener('click', () => { runner.reset(); $('finish-banner').textContent = ''; });
+$('hud-walls').addEventListener('click', () => { runner.showWalls = !runner.showWalls; $('hud-walls').textContent = 'Walls: ' + (runner.showWalls ? 'on' : 'off'); });
+$('hud-thumb').addEventListener('click', () => { showThumb = runner.wantThumb = !showThumb; $('thumb').classList.toggle('show', showThumb); });
+$('hud-buzz').addEventListener('click', () => { runner.buzzOn = !runner.buzzOn; $('hud-buzz').textContent = 'Buzz: ' + (runner.buzzOn ? 'on' : 'off'); });
 $('finish-id').textContent = FINISH.tagId;
-
-function resetCourse() {
-  tags.clear();
-  finished = false;
-  haptics.quiet = false;
-  courseStart = performance.now();
-  $('finish-banner').textContent = '';
-}
-$('hud-thumb').addEventListener('click', () => { showThumb = !showThumb; $('thumb').classList.toggle('show', showThumb); });
-$('hud-buzz').addEventListener('click', () => { buzzOn = !buzzOn; $('hud-buzz').textContent = 'Buzz: ' + (buzzOn ? 'on' : 'off'); });
 // Taps on the overlay shouldn't count as AR "select" input.
 $('app').addEventListener('beforexrselect', (e) => e.preventDefault());
 
+runner.onCamera = (text) => setCheck('cam', 'ok', text);
+runner.onTick = drawHud;
+runner.onMarkers = (list) => { overlayMarkers = list; drawOverlay(); };
+runner.onFinish = (s) => { $('finish-banner').textContent = `🏁 FINISHED in ${fmtTime(s)}`; };
+runner.onThumb = (pixels, W, H) => {
+  const t = $('thumb'); t.width = W; t.height = H;
+  t.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(pixels), W, H), 0, 0);
+};
+runner.onEnd = () => {
+  document.body.classList.remove('in-ar');
+  updateSim();
+};
+
 async function startAR() {
   startAudio();   // same tap unlocks audio
-  buzzOn = $('buzz-tags').checked;
-  $('hud-buzz').textContent = 'Buzz: ' + (buzzOn ? 'on' : 'off');
+  runner.buzzOn = $('buzz-tags').checked;
+  $('hud-buzz').textContent = 'Buzz: ' + (runner.buzzOn ? 'on' : 'off');
   try {
-    session = await navigator.xr.requestSession('immersive-ar', {
-      requiredFeatures: ['camera-access'],
-      optionalFeatures: ['dom-overlay'],
-      domOverlay: { root: $('app') },
-    });
+    await runner.start();
   } catch (e) {
     setCheck('cam', 'bad', `Couldn't start AR with camera access (${e.name}: ${e.message}). Update Chrome and Google Play Services for AR.`);
     return;
   }
-
-  const canvas = document.createElement('canvas');
-  gl = canvas.getContext('webgl', { xrCompatible: true, alpha: true, antialias: false, depth: false });
-  session.updateRenderState({ baseLayer: new XRWebGLLayer(session, gl) });
-  refSpace = await session.requestReferenceSpace('local');
-  binding = new XRWebGLBinding(session, gl);
-  grabber = createGrabber(gl);
-  wallRenderer = createWallRenderer(gl);
-
-  worker = new Worker('./js/aruco-worker.js');
-  worker.onmessage = onDetections;
-  worker.onerror = (e) => { cameraInfo = 'Detector failed to load: ' + e.message; };
-
-  inAR = true; busy = false; inflight = null; flipLocked = null; tracking = 'starting'; cameraInfo = '';
-  resetCourse();
+  $('finish-banner').textContent = '';
   document.body.classList.add('in-ar');
   resizeOverlay();
-  session.addEventListener('end', onSessionEnd);
-  session.requestAnimationFrame(onXRFrame);
   setTimeout(() => {
-    if (inAR && !cameraInfo) setCheck('cam', 'bad', 'AR started but no camera image arrived.');
+    if (runner.inAR && !runner.cameraInfo) setCheck('cam', 'bad', 'AR started but no camera image arrived.');
   }, 4000);
 }
 
-function onSessionEnd() {
-  inAR = false; session = null;
-  worker?.terminate(); worker = null;
-  document.body.classList.remove('in-ar');
-  haptics.setAlarm(false);
-  haptics.setObstacles([]);
-  haptics.setBeacon(0, 0);
-  haptics.quiet = false;
-  updateSim();
-}
-
-function onXRFrame(time, frame) {
-  const s = frame.session;
-  s.requestAnimationFrame(onXRFrame);
-  const layer = s.renderState.baseLayer;
-  const pose = frame.getViewerPose(refSpace);
-  tracking = !pose ? 'lost' : pose.emulatedPosition ? 'limited' : 'ok';
-
-  if (pose) {
-    const view = pose.views[0];
-    lastCamPose = new Float32Array(view.transform.matrix);
-    if (view.camera && !busy && worker) grabFrame(view);
-  }
-
-  gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
-  gl.viewport(0, 0, layer.framebufferWidth, layer.framebufferHeight);
-  gl.clearColor(0, 0, 0, 0);
-  gl.clear(gl.COLOR_BUFFER_BIT);
-
-  const targets = currentTargets();
-  if (pose && showWalls && targets.length) {
-    const shapes = arShapes(targets);
-    for (const view of pose.views) {
-      const vp = layer.getViewport(view);
-      gl.viewport(vp.x, vp.y, vp.width, vp.height);
-      wallRenderer.draw(view.projectionMatrix, view.transform.inverse.matrix, shapes);
-    }
-  }
-
-  updateTagHaptics(targets);
-  if (++rafCount % 6 === 0) drawHud();
-}
-
-function grabFrame(view) {
-  const cam = view.camera;
-  const target = +$('res').value;
-  const scale = Math.min(1, target / Math.max(cam.width, cam.height));
-  const W = Math.round(cam.width * scale), H = Math.round(cam.height * scale);
-  if (!cameraInfo) setCheck('cam', 'ok', `Camera image ${cam.width}×${cam.height}, detecting at ${W}×${H}.`);
-  cameraInfo = `${cam.width}×${cam.height} → ${W}×${H}`;
-
-  // Image orientation: try both until a tag is found, then lock (a mirrored tag never decodes).
-  const flip = flipLocked ?? (flipToggle = !flipToggle);
-  const pixels = takeBuffer(W * H * 4);
-  const tex = binding.getCameraImage(cam);
-  grabber.grab(tex, W, H, flip, pixels);
-
-  if (showThumb && frameNo % 4 === 0) {
-    const t = $('thumb'); t.width = W; t.height = H;
-    t.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(pixels), W, H), 0, 0);
-  }
-
-  frameNo++;
-  inflight = { frame: frameNo, W, H, flip, proj: new Float32Array(view.projectionMatrix), cam: new Float32Array(view.transform.matrix) };
-  busy = true;
-  worker.postMessage({ frame: frameNo, width: W, height: H, pixels }, [pixels.buffer]);
-}
-
-function takeBuffer(n) {
-  while (freeBuffers.length) { const b = freeBuffers.pop(); if (b.length === n) return b; }
-  return new Uint8Array(n);
-}
-
 let overlayMarkers = [];
-function onDetections(e) {
-  busy = false;
-  const { markers, ms, pixels, error } = e.data;
-  if (pixels) freeBuffers.push(new Uint8Array(pixels.buffer));
-  if (error) { cameraInfo = 'Detector error: ' + error; return; }
-  const f = inflight;
-  if (!f) return;
-  detectMs = ms;
-  const now = performance.now();
-  detectTimes.push(now); while (detectTimes.length && now - detectTimes[0] > 1000) detectTimes.shift();
-
-  if (markers.length && flipLocked === null) flipLocked = f.flip;
-  const sizeM = (+$('tag-size').value || 16) / 100;
-  overlayMarkers = [];
-  for (const m of markers) {
-    const loc = locateTag(m.corners, f.W, f.H, f.proj, f.cam, sizeM);
-    let t = tags.get(m.id);
-    if (!t || now - t.lastSeen > 2000) {
-      // New (or long unseen) tag. Until close-up readings arrive, assume the wall faces us:
-      // perpendicular to the line from the camera to the stand.
-      const vx = loc.world.x - f.cam[12], vz = loc.world.z - f.cam[14];
-      t = { world: { ...loc.world }, orient: { c: 0, s: 0 }, lastSeen: now, hd: m.hd };
-      addOrientation(t, { x: -vz, z: vx }, orientWeight(2.0));
-      tags.set(m.id, t);
-    } else {
-      const k = 0.3;   // position smoothing
-      t.world.x += (loc.world.x - t.world.x) * k;
-      t.world.y += (loc.world.y - t.world.y) * k;
-      t.world.z += (loc.world.z - t.world.z) * k;
-      t.lastSeen = now; t.hd = m.hd;
-    }
-    if (loc.axis) addOrientation(t, loc.axis, orientWeight(loc.range), 0.98);
-    overlayMarkers.push({ id: m.id, corners: m.corners, W: f.W, H: f.H, range: loc.range });
-  }
-  drawOverlay();
-}
-
-// Wall direction: one reading is only trustworthy up close, so readings are averaged with
-// weight (1.5 m / distance)^4. A reading at 1.5 m counts ~16× more than one at 3 m.
-// Angles are averaged doubled (a wall at 10° is the same as one at 190°).
-function orientWeight(range) { return Math.min(1, (1.5 / Math.max(range, 0.3)) ** 4); }
-function addOrientation(t, axis, w, decay = 1) {
-  const th = Math.atan2(axis.z, axis.x);
-  t.orient.c = t.orient.c * decay + w * Math.cos(2 * th);
-  t.orient.s = t.orient.s * decay + w * Math.sin(2 * th);
-}
-function wallAxis(t) {
-  const th = Math.atan2(t.orient.s, t.orient.c) / 2;
-  return { x: Math.cos(th), z: Math.sin(th) };
-}
-
-// Everything the phone remembers, measured from where the phone is now. For a wall, distance
-// and direction are to the NEAREST POINT of the wall, so side-stepping into the end of a wall
-// out of view still warns on the correct side.
-function currentTargets() {
-  if (!lastCamPose) return [];
-  const me = { x: lastCamPose[12], z: lastCamPose[14] };
-  return [...tags.entries()].map(([id, t]) => {
-    const info = tagInfo(id);
-    let ends = null, near = { x: t.world.x, z: t.world.z };
-    if (info.kind === 'wall') {
-      ends = wallEnds(t.world, wallAxis(t), info.lengthM);
-      near = closestPoint(me, ends[0], ends[1]);
-    }
-    return { id, info, ends, center: t.world, ...relativeToCamera(near, lastCamPose), lastSeen: t.lastSeen };
-  });
-}
-
-// 3D shapes for the AR view. Floor = tag height minus AR_VIEW.tagHeightM (see js/course.js).
-function arShapes(targets) {
-  const o = HAPTIC_SETTINGS.obstacle;
-  return targets.map((t) => {
-    const y0 = t.center.y - AR_VIEW.tagHeightM, y1 = y0 + AR_VIEW.wallHeightM;
-    const urgency = Math.min(1, Math.max(0, (o.warnDistance - t.distance) / (o.warnDistance - o.dangerDistance)));
-    if (t.info.kind === 'finish') return { kind: 'finish', center: t.center, y0, y1, reach: FINISH.reachDistance };
-    if (t.ends) return { kind: 'wall', a: t.ends[0], b: t.ends[1], center: t.center, y0, y1, urgency };
-    return { kind: 'post', center: t.center, y0, y1, urgency };
-  });
-}
-
-function updateTagHaptics(all) {
-  const finishTag = all.find((t) => t.id === FINISH.tagId);
-  const obstacles = all.filter((t) => t.id !== FINISH.tagId);   // the finish is never an obstacle
-  const now = performance.now();
-
-  // Finish line reached?
-  if (!finished && finishTag && tracking !== 'lost' && finishTag.distance < FINISH.reachDistance) {
-    finished = true;
-    finishTime = (now - courseStart) / 1000;
-    lastCelebrate = now;
-    if (haptics.ctx && buzzOn) haptics.playFinish();
-    $('finish-banner').textContent = `🏁 FINISHED in ${fmtTime(finishTime)}`;
-  }
-
-  if (!haptics.ctx) return;
-  if (!buzzOn) { haptics.setAlarm(false); haptics.setObstacles([]); haptics.setBeacon(0, 0); return; }
-
-  if (finished) {
-    const repeat = FINISH.celebrate.repeatEverySec;
-    if (repeat > 0 && now - lastCelebrate > repeat * 1000) { haptics.playFinish(); lastCelebrate = now; }
-    if (FINISH.quietAfterFinish) { haptics.quiet = true; haptics.setAlarm(false); return; }
-  }
-
-  haptics.setAlarm(tracking === 'lost');
-  haptics.setObstacles(obstacles);
-  haptics.setBeacon(...(finished ? [0, 0] : finishBeacon(finishTag)));
-}
-
-const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 function drawHud() {
-  const fps = detectTimes.length;
+  const { tracking, flipLocked, tags } = runner;
   const trackTxt = { ok: 'OK', limited: 'LIMITED', lost: 'LOST', starting: 'starting…' }[tracking];
   const orient = flipLocked === null ? 'searching…' : flipLocked ? 'flipped' : 'as-is';
   $('hud-status').innerHTML =
     `<span>Tracking <b class="${tracking === 'ok' ? '' : 'lost'}">${trackTxt}</b></span>` +
-    `<span>Camera <b>${cameraInfo || 'waiting…'}</b></span>` +
-    `<span>Detect <b>${fps}/s · ${detectMs.toFixed(0)} ms</b></span>` +
+    `<span>Camera <b>${runner.cameraInfo || 'waiting…'}</b></span>` +
+    `<span>Detect <b>${runner.detectRate}/s · ${runner.detectMs.toFixed(0)} ms</b></span>` +
     `<span>Image <b>${orient}</b></span>` +
-    `<span>Time <b>${fmtTime(finished ? finishTime : (performance.now() - courseStart) / 1000)}</b></span>`;
+    `<span>Remembered <b>${tags.size}</b>${!tags.size ? '' : runner.anchorsOk
+      ? ` · <b>${runner.pinnedCount}</b> pinned` : ' · <b class="lost">no pinning</b>'}</span>` +
+    `<span>Time <b>${fmtTime(runner.elapsed())}</b></span>`;
   const now = performance.now();
-  const targets = currentTargets();
+  const targets = runner.targets();
   const rows = [...targets].sort((a, b) => a.distance - b.distance).slice(0, 6).map((t) => {
     const ago = (now - t.lastSeen) / 1000;
     const name = t.info.kind === 'finish' ? '🏁' : t.info.label;
@@ -542,27 +354,43 @@ function drawHud() {
   drawMap(targets);
 }
 
-// Top-down map, phone at the bottom-middle facing up. Grid squares are 1 m.
+// Top-down map, phone at the bottom-middle facing up. Zooms out (down to 4 px per meter) so
+// every remembered wall stays on it, including ones behind you. Grid: 1 m, or 5 m when zoomed out.
 function drawMap(targets) {
   const c = $('map'), dpr = devicePixelRatio, size = 180;
   if (c.width !== size * dpr) { c.width = c.height = size * dpr; }
   const ctx = c.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, size, size);
-  const scale = 20, ox = size / 2, oy = size * 0.72;   // 20 px per meter
-  ctx.strokeStyle = 'rgba(255,255,255,.08)'; ctx.lineWidth = 1;
-  for (let i = -5; i <= 5; i++) {
-    ctx.beginPath(); ctx.moveTo(ox + i * scale, 0); ctx.lineTo(ox + i * scale, size); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(0, oy + i * scale); ctx.lineTo(size, oy + i * scale); ctx.stroke();
+  const ox = size / 2, oy = size * 0.72, pad = 10;
+  // Position relative to you in meters: [right, ahead].
+  const rel = (p) => {
+    const r = relativeToCamera(p, runner.lastCamPose), rad = (r.bearing * Math.PI) / 180;
+    return [Math.sin(rad) * r.distance, Math.cos(rad) * r.distance];
+  };
+  let scale = 20;   // px per meter
+  if (runner.lastCamPose) {
+    for (const t of targets) {
+      for (const p of [t.center, ...(t.ends || [])]) {
+        const [x, y] = rel(p);
+        if (Math.abs(x) > 0.01) scale = Math.min(scale, (ox - pad) / Math.abs(x));
+        if (y > 0.01) scale = Math.min(scale, (oy - pad) / y);
+        if (y < -0.01) scale = Math.min(scale, (size - oy - pad) / -y);
+      }
+    }
+    scale = Math.max(4, scale);
   }
+  const step = scale < 10 ? 5 : 1;   // meters per grid square
+  ctx.strokeStyle = 'rgba(255,255,255,.08)'; ctx.lineWidth = 1;
+  const g = step * scale;
+  for (let x = ox % g; x < size; x += g) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, size); ctx.stroke(); }
+  for (let y = oy % g; y < size; y += g) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(size, y); ctx.stroke(); }
+  ctx.fillStyle = 'rgba(255,255,255,.45)'; ctx.font = '10px system-ui';
+  ctx.fillText(`grid ${step} m`, 6, size - 6);
   ctx.strokeStyle = 'rgba(110,168,255,.35)';   // warning radius
   ctx.beginPath(); ctx.arc(ox, oy, HAPTIC_SETTINGS.obstacle.warnDistance * scale, 0, Math.PI * 2); ctx.stroke();
-  if (lastCamPose) {
-    const toMap = (p) => {
-      const r = relativeToCamera(p, lastCamPose);
-      const rad = (r.bearing * Math.PI) / 180;
-      return [ox + Math.sin(rad) * r.distance * scale, oy - Math.cos(rad) * r.distance * scale];
-    };
+  if (runner.lastCamPose) {
+    const toMap = (p) => { const [x, y] = rel(p); return [ox + x * scale, oy - y * scale]; };
     for (const t of targets) {
       const [cx, cy] = toMap(t.center);
       ctx.fillStyle = ctx.strokeStyle = t.info.kind === 'finish' ? '#4cc38a' : '#e8eaf0';
@@ -602,59 +430,6 @@ function drawOverlay() {
   }
 }
 
-// Copies the camera texture into a small RGBA buffer (top row first when flip = true).
-function createGrabber(gl) {
-  const compile = (type, src) => {
-    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
-    return s;
-  };
-  const prog = gl.createProgram();
-  gl.attachShader(prog, compile(gl.VERTEX_SHADER,
-    'attribute vec2 p; uniform float flip; varying vec2 uv;' +
-    'void main(){ uv = p * 0.5 + 0.5; if (flip > 0.5) uv.y = 1.0 - uv.y; gl_Position = vec4(p, 0.0, 1.0); }'));
-  gl.attachShader(prog, compile(gl.FRAGMENT_SHADER,
-    'precision mediump float; varying vec2 uv; uniform sampler2D tex;' +
-    'void main(){ gl_FragColor = texture2D(tex, uv); }'));
-  gl.linkProgram(prog);
-  const locP = gl.getAttribLocation(prog, 'p');
-  const locFlip = gl.getUniformLocation(prog, 'flip');
-  const locTex = gl.getUniformLocation(prog, 'tex');
-  const quad = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, quad);
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-  const fbo = gl.createFramebuffer();
-  const target = gl.createTexture();
-  let w = 0, h = 0;
-
-  return {
-    grab(camTex, W, H, flip, out) {
-      if (W !== w || H !== h) {
-        gl.bindTexture(gl.TEXTURE_2D, target);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target, 0);
-        w = W; h = H;
-      }
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-      gl.viewport(0, 0, W, H);
-      gl.useProgram(prog);
-      gl.bindBuffer(gl.ARRAY_BUFFER, quad);
-      gl.enableVertexAttribArray(locP);
-      gl.vertexAttribPointer(locP, 2, gl.FLOAT, false, 0, 0);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, camTex);
-      gl.uniform1i(locTex, 0);
-      gl.uniform1f(locFlip, flip ? 1 : 0);
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-      gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, out);
-      gl.bindTexture(gl.TEXTURE_2D, null);
-    },
-  };
-}
 </script>
 </body>
 </html>
