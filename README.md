@@ -10,6 +10,14 @@ within 1.5 ft the straps play "Shave and a haircut... two bits" until a helper t
 If the warnings can't be trusted (tracking lost or unreliable, tag detection stopped, audio stopped), both straps
 stutter STOP and the run page says why.
 
+Made for GAME 520: Movement and Computing, in the graduate program of the GAME School at Arizona State University (ASU).
+
+## Contributors
+
+- Michael Shaughnessy
+- Jax Pitts
+- Mark Jordan
+
 ## Pages
 
 | Page | What it's for |
