@@ -281,7 +281,7 @@ $('play-finish').addEventListener('click', () => haptics.playFinish());
 // ---------- 3. AR tag test ----------
 $('ar-start').addEventListener('click', startAR);
 $('hud-exit').addEventListener('click', () => runner.stop());
-$('hud-clear').addEventListener('click', () => { runner.reset(); $('finish-banner').textContent = ''; });
+$('hud-clear').addEventListener('click', () => { runner.clearCourse(); $('finish-banner').textContent = ''; });
 $('hud-walls').addEventListener('click', () => { runner.showWalls = !runner.showWalls; $('hud-walls').textContent = 'Walls: ' + (runner.showWalls ? 'on' : 'off'); });
 $('hud-thumb').addEventListener('click', () => { showThumb = runner.wantThumb = !showThumb; $('thumb').classList.toggle('show', showThumb); });
 $('hud-buzz').addEventListener('click', () => { runner.buzzOn = !runner.buzzOn; $('hud-buzz').textContent = 'Buzz: ' + (runner.buzzOn ? 'on' : 'off'); });
@@ -297,6 +297,7 @@ runner.onThumb = (pixels, W, H) => {
   t.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(pixels), W, H), 0, 0);
 };
 runner.onEnd = () => {
+  haptics.quiet = false;   // the runner silences the straps on exit; the simulator needs them back
   document.body.classList.remove('in-ar');
   updateSim();
 };
@@ -326,6 +327,7 @@ function drawHud() {
   const trackTxt = { ok: 'OK', limited: 'LIMITED', lost: 'LOST', starting: 'starting…' }[tracking];
   const orient = flipLocked === null ? 'searching…' : flipLocked ? 'flipped' : 'as-is';
   $('hud-status').innerHTML =
+    (runner.problem ? `<span><b class="lost">STOP: ${runner.problem}</b></span>` : '') +
     `<span>Tracking <b class="${tracking === 'ok' ? '' : 'lost'}">${trackTxt}</b></span>` +
     `<span>Camera <b>${runner.cameraInfo || 'waiting…'}</b></span>` +
     `<span>Detect <b>${runner.detectRate}/s · ${runner.detectMs.toFixed(0)} ms</b></span>` +

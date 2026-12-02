@@ -17,8 +17,10 @@
 //  Usage:
 //    const runner = new CourseRunner({ haptics, overlayRoot: el, tagSizeCm: () => 16, resolution: () => 640 });
 //    await runner.start();   // from a tap; throws if AR can't start
-//    runner.reset();         // forget the course and restart the timer
-//    runner.stop();          // leave AR
+//    runner.nextRunner();    // restart the clock and the finish, KEEP the remembered walls
+//    runner.clearCourse();   // forget every wall too (stands were moved)
+//    runner.stop();          // leave AR; straps go silent
+//    runner.problem          // '' when healthy, else why the STOP alarm is on (for the screen)
 //  Hooks (optional functions): onTick() about 10×/s, onMarkers(list), onFinish(seconds),
 //    onCamera(text) once per session, onThumb(pixels, W, H), onEnd().
 // =====================================================================================
@@ -58,6 +60,13 @@ export class CourseRunner {
     this._busy = false;
     this._inflight = null;
     this._lastCelebrate = 0;
+    this._gen = 0;                // bumped by clearCourse(): readings from before it are ignored
+    this._finishSince = 0;        // when the runner first came within reach of the finish
+    this.problem = '';            // why the warnings can't be trusted right now ('' = healthy)
+    this._detectorDead = false;
+    this._lastResultAt = 0;       // last tag-detection result
+    this._okSince = 0;            // when tracking last became OK
+    this._limitedSince = 0;       // when tracking last became "limited"
   }
 
   get inAR() { return !!this.session; }
@@ -92,37 +101,82 @@ export class CourseRunner {
       this.wallRenderer = createWallRenderer(gl);
       this.worker = new Worker(new URL('./aruco-worker.js', import.meta.url));
       this.worker.onmessage = (e) => this._onDetections(e);
-      this.worker.onerror = (e) => { this.cameraInfo = 'Detector failed to load: ' + e.message; };
+      this.worker.onerror = (e) => {
+        this._detectorDead = true;
+        this.cameraInfo = 'Detector failed to load: ' + (e.message || 'unknown error');
+      };
     } catch (e) {
       session.end().catch(() => {});
       throw e;
     }
     this.session = session;
     this._busy = false; this._inflight = null; this.flipLocked = null;
-    this.tracking = 'starting'; this.cameraInfo = '';
-    this.reset();
+    this.tracking = 'starting'; this.cameraInfo = ''; this.problem = '';
+    this._detectorDead = false; this._lastResultAt = 0; this._okSince = 0; this._limitedSince = 0;
+    this.clearCourse();   // a new session has new coordinates: nothing old carries over
     this.anchorsOk = session.enabledFeatures ? session.enabledFeatures.includes('anchors') : true;
     session.addEventListener('end', () => this._onEnd());
     session.requestAnimationFrame((t, f) => this._onFrame(t, f));
   }
 
-  stop() { this.session?.end().catch(() => {}); }
+  /** Leave AR. The straps go silent straight away. */
+  stop() {
+    this.haptics.silence();
+    this.session?.end().catch(() => {});
+  }
 
-  /** Forget every stand and restart the course clock (for the next runner). */
-  reset() {
-    for (const t of this.tags.values()) dropAnchor(t);
-    this.tags.clear();
+  /**
+   * Restart the clock and the finish for the next runner, keeping every remembered wall.
+   * A helper can walk the course once to map it; every runner after that gets warnings
+   * for walls the camera hasn't seen during their own run (like walls beside them).
+   */
+  nextRunner() {
     this.finished = false;
+    this._finishSince = 0;
+    this._lastCelebrate = 0;
+    this.haptics.cancelSequences();   // cut off the finish tune now, not when it ends
     this.haptics.quiet = false;
     this.courseStart = performance.now();
+  }
+
+  /** Forget every wall as well (use after moving stands), then start fresh. */
+  clearCourse() {
+    for (const t of this.tags.values()) dropAnchor(t);
+    this.tags.clear();
+    this._gen++;          // a camera reading still in flight belongs to the old course
+    this.nextRunner();
   }
 
   _onEnd() {
     this.session = null;
     this.worker?.terminate(); this.worker = null;
-    const h = this.haptics;
-    h.setAlarm(false); h.setObstacles([]); h.setBeacon(0, 0); h.quiet = false;
+    this.problem = '';
+    this.haptics.silence();
     this.onEnd?.();
+  }
+
+  // Why the warnings can't be trusted right now, or '' if they can. Anything here sounds the
+  // STOP alarm. Detection is only expected while tracking is OK (frames aren't sent otherwise).
+  _checkHealth(now) {
+    const A = HAPTIC_SETTINGS.alarm;
+    if (this.tracking === 'ok') {
+      if (!this._okSince) this._okSince = now;
+      this._limitedSince = 0;
+    } else {
+      this._okSince = 0;
+      if (this.tracking === 'limited') { if (!this._limitedSince) this._limitedSince = now; }
+      else this._limitedSince = 0;
+    }
+    if (this.tracking === 'lost') return 'Tracking lost';
+    if (this.tracking === 'limited' && now - this._limitedSince > A.limitedSec * 1000) return 'Tracking unreliable';
+    if (this._detectorDead) return 'Tag detection failed';
+    if (this.tracking === 'ok' && now - Math.max(this._lastResultAt, this._okSince) > A.detectStaleSec * 1000) return 'Tag detection stopped';
+    const ctx = this.haptics.ctx;
+    if (ctx && ctx.state !== 'running') {
+      if (now - (this._resumeTried || 0) > 1000) { this._resumeTried = now; ctx.resume().catch(() => {}); }
+      return 'Straps audio stopped';
+    }
+    return '';
   }
 
   _onFrame(time, frame) {
@@ -177,7 +231,7 @@ export class CourseRunner {
     this._frameNo++;
     if (this.wantThumb && this.onThumb && this._frameNo % 4 === 0) this.onThumb(pixels, W, H);
 
-    this._inflight = { frame: this._frameNo, W, H, flip, proj: new Float32Array(view.projectionMatrix), cam: new Float32Array(view.transform.matrix) };
+    this._inflight = { gen: this._gen, frame: this._frameNo, W, H, flip, proj: new Float32Array(view.projectionMatrix), cam: new Float32Array(view.transform.matrix) };
     this._busy = true;
     this.worker.postMessage({ frame: this._frameNo, width: W, height: H, pixels }, [pixels.buffer]);
   }
@@ -197,6 +251,8 @@ export class CourseRunner {
     this.detectMs = ms;
     const now = performance.now();
     this._detectTimes.push(now);
+    this._lastResultAt = now;
+    if (f.gen !== this._gen) return;   // taken before Clear course: don't bring old walls back
 
     if (markers.length && this.flipLocked === null) this.flipLocked = f.flip;
     const sizeM = (+this.tagSizeCm() || 16) / 100;
@@ -283,9 +339,17 @@ export class CourseRunner {
     const finishTag = all.find((t) => t.id === FINISH.tagId);
     const obstacles = all.filter((t) => t.id !== FINISH.tagId);   // the finish is never an obstacle
     const now = performance.now();
+    this.problem = this._checkHealth(now);
 
-    // Finish line reached?
-    if (!this.finished && finishTag && this.tracking !== 'lost' && finishTag.distance < FINISH.reachDistance) {
+    // A remembered wall between the runner and the finish: no finishing and no beacon through it.
+    const finishClear = finishTag && !this._wallBetween(finishTag.center, obstacles);
+
+    // Finish line reached? Only with trustworthy tracking, a clear line to the finish, and
+    // staying within reach for holdSec (one jumpy reading can't end the run).
+    const inReach = finishClear && !this.problem && this.tracking === 'ok' && finishTag.distance < FINISH.reachDistance;
+    if (!inReach) this._finishSince = 0;
+    else if (!this._finishSince) this._finishSince = now;
+    if (!this.finished && inReach && now - this._finishSince >= FINISH.holdSec * 1000) {
       this.finished = true;
       this.finishTime = (now - this.courseStart) / 1000;
       this._lastCelebrate = now;
@@ -302,10 +366,39 @@ export class CourseRunner {
       if (FINISH.quietAfterFinish) { h.quiet = true; h.setAlarm(false); return; }
     }
 
-    h.setAlarm(this.tracking === 'lost');
+    h.setAlarm(!!this.problem);
     h.setObstacles(obstacles);
-    h.setBeacon(...(this.finished ? [0, 0] : finishBeacon(finishTag)));
+    h.setBeacon(...(this.finished || !finishClear ? [0, 0] : finishBeacon(finishTag)));
   }
+
+  /** Does any remembered wall cross the straight line from the phone to `point` (on the floor)? */
+  _wallBetween(point, obstacles) {
+    const pose = this.lastCamPose;
+    if (!pose) return false;
+    const me = { x: pose[12], z: pose[14] };
+    const len = Math.hypot(point.x - me.x, point.z - me.z);
+    return obstacles.some((t) => {
+      if (!t.ends) return false;
+      const at = crossingAt(me, point, t.ends[0], t.ends[1]);
+      // A crossing within NEAR_FINISH_M of the finish doesn't count: the finish stand may sit
+      // right against a wall, and small position errors could put it just "behind" it.
+      return at !== null && (1 - at) * len > NEAR_FINISH_M;
+    });
+  }
+}
+
+const NEAR_FINISH_M = 0.1;   // meters
+
+// Where segment p1–p2 crosses segment q1–q2 (all {x, z}), as a fraction 0..1 along p1–p2, or
+// null if they don't cross. Standard 2-D line intersection (cross products).
+function crossingAt(p1, p2, q1, q2) {
+  const rx = p2.x - p1.x, rz = p2.z - p1.z, sx = q2.x - q1.x, sz = q2.z - q1.z;
+  const d = rx * sz - rz * sx;
+  if (Math.abs(d) < 1e-9) return null;   // parallel
+  const qpx = q1.x - p1.x, qpz = q1.z - p1.z;
+  const t = (qpx * sz - qpz * sx) / d;   // along p1–p2
+  const u = (qpx * rz - qpz * rx) / d;   // along q1–q2
+  return t > 0 && t < 1 && u >= 0 && u <= 1 ? t : null;
 }
 
 function dropAnchor(t) {

@@ -21,12 +21,13 @@
   #status .lost { color: var(--bad); }
   #finish-banner { font-size: 1.5rem; font-weight: 800; color: var(--ok); margin-top: 8px; }
   #finish-banner:empty { display: none; }
-  .buttons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 16px; }
+  .buttons { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 16px; }
   button { font: inherit; font-size: 1.15rem; font-weight: 700; color: var(--text); background: #262b36;
     border: 1px solid var(--line); border-radius: 14px; min-height: 64px; cursor: pointer; }
   button:disabled { opacity: .35; }
   #start { background: var(--ok); color: #06140d; border-color: transparent; }
   #stop { background: var(--bad); color: #1a0707; border-color: transparent; }
+  #clear.confirm { background: var(--bad); color: #1a0707; }
   .notes { color: var(--muted); font-size: .9rem; margin-top: 16px; }
   .notes p { margin: 6px 0; }
   a { color: var(--accent); }
@@ -55,19 +56,21 @@
     <div class="buttons">
       <button id="start" disabled>Start</button>
       <button id="stop" disabled>Stop</button>
-      <button id="reset" disabled>Reset</button>
+      <button id="next" disabled>Next runner</button>
+      <button id="clear" disabled>Clear course</button>
     </div>
   </div>
   <div class="notes">
     <p>Straps on, phone volume at max, phone sideways on the chest.</p>
-    <p>Reset clears the course for the next runner.</p>
+    <p>Walk the course once to map it, then tap Next runner. The map is kept until Stop or Clear course.</p>
+    <p>Clear course only after moving stands.</p>
     <p id="settings"></p>
     <p id="wake"></p>
   </div>
 </div>
 
 <script type="module">
-// Running the maze: just Start / Stop / Reset. Everything else is in js/runner.js (shared with
+// Running the maze: Start / Stop / Next runner / Clear course. Everything else is in js/runner.js (shared with
 // test.html); haptic feel is set in js/haptics.js; tag meanings in js/course.js.
 import { Haptics } from './js/haptics.js';
 import { CourseRunner, fmtTime } from './js/runner.js';
@@ -92,7 +95,8 @@ keepScreenOn((on, err) => {
 function setButtons() {
   $('start').disabled = runner.inAR || !arSupported;
   $('stop').disabled = !runner.inAR;
-  $('reset').disabled = !runner.inAR;
+  $('next').disabled = !runner.inAR;
+  $('clear').disabled = !runner.inAR;
 }
 
 let arSupported = false;
@@ -105,11 +109,11 @@ let arSupported = false;
 
 function showStatus() {
   $('timer').textContent = fmtTime(runner.elapsed());
-  const t = runner.tracking;
-  const track = t === 'ok' ? 'Tracking OK' : t === 'lost' ? '<span class="lost">Lost tracking: stand still</span>'
-    : t === 'limited' ? '<span class="lost">Tracking limited</span>' : 'Starting…';
+  // runner.problem = why the STOP alarm is on (tracking, tag detection, audio); '' = healthy.
+  const state = runner.problem ? `<span class="lost">STOP: ${runner.problem}</span>`
+    : runner.tracking === 'ok' ? 'OK' : 'Starting…';
   const n = runner.tags.size;
-  $('status').innerHTML = `${track} · <b>${n}</b> ${n === 1 ? 'wall' : 'walls'}`;
+  $('status').innerHTML = `${state} · <b>${n}</b> ${n === 1 ? 'wall' : 'walls'}`;
 }
 
 $('start').addEventListener('click', async () => {
@@ -128,7 +132,27 @@ $('start').addEventListener('click', async () => {
   showStatus();
 });
 $('stop').addEventListener('click', () => runner.stop());
-$('reset').addEventListener('click', () => { runner.reset(); $('finish-banner').textContent = ''; showStatus(); });
+$('next').addEventListener('click', () => { runner.nextRunner(); $('finish-banner').textContent = ''; showStatus(); });
+// Clear course forgets the whole map, so it takes two taps.
+let clearArmed = 0;
+$('clear').addEventListener('click', () => {
+  if (performance.now() - clearArmed > 3000) {
+    clearArmed = performance.now();
+    $('clear').textContent = 'Tap again to clear';
+    $('clear').classList.add('confirm');
+    setTimeout(disarmClear, 3000);
+    return;
+  }
+  disarmClear();
+  runner.clearCourse();
+  $('finish-banner').textContent = '';
+  showStatus();
+});
+function disarmClear() {
+  clearArmed = 0;
+  $('clear').textContent = 'Clear course';
+  $('clear').classList.remove('confirm');
+}
 // Taps on the buttons shouldn't count as AR "select" input.
 $('app').addEventListener('beforexrselect', (e) => e.preventDefault());
 

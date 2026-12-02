@@ -5,15 +5,18 @@ reads ArUco tags on mic stands, remembers where each stand is, and drives two Wo
 (left audio channel → left strap, right → right). Near a wall the straps play a tone whose pitch drops as you
 get closer (129 Hz at 4 ft down to 49 Hz within 3 inches, from the team's Max 9 patch); a parking-sensor
 pulse style is also available. Walls beside you only hum within 2 ft, so walking down the middle of a ~6 ft
-hallway stays quiet. The finish stays hidden until you're within 4 ft, then a tap-tap beacon points to it.
+hallway stays quiet. The finish stays hidden until you're within 4 ft, then a tap-tap beacon points to it;
+within 1.5 ft the straps play "Shave and a haircut... two bits" until a helper taps Next runner or Stop.
+If the warnings can't be trusted (tracking lost or unreliable, tag detection stopped, audio stopped), both straps
+stutter STOP and the run page says why.
 
 ## Pages
 
 | Page | What it's for |
 |---|---|
 | `index.html` | Landing page |
-| `run.html` | Running the maze: Start, Stop, Reset and a clock. Second QR code on the home page |
-| `test.html` | Hardware test: phone support, left/right strap wiring, obstacle simulator, live tag distance in AR, tag size setting |
+| `run.html` | Running the maze: Start, Stop, Next runner, Clear course and a clock (first QR code on the home page) |
+| `test.html` | Hardware test: phone support, left/right strap wiring, obstacle simulator, live tag distance in AR, tag size setting (second QR code) |
 | `tags.html` | Printable tags, one per page |
 | `runner-quick-guide.pdf` | One-page guide for runners on reading the buzzes (linked from the home page) |
 
@@ -28,12 +31,27 @@ hallway stays quiet. The finish stays hidden until you're within 4 ft, then a ta
 - Mic stands with tags at about the same height as the phone camera. Each tag is a wall of a set width
   centered on its stand, running along the tag's face: 2a–2e = 2 ft, 3a–3e = 3 ft, 5a–5e = 5 ft, 8a–8e = 8 ft, 10a–10e = 10 ft
   (edit the sets in `js/course.js`)
-- One extra stand at the end with the **finish tag** (ID 100 by default; "Print finish tag" in `tags.html`)
+- One extra stand at the end with the **finish tag** (ID 100 by default; choose "Finish tag only" in `tags.html`)
+
+## Running the maze
+
+1. Print the tags from `tags.html` at 100% and mount them on the stands at chest-phone height.
+2. On the runner's phone, open the hardware test (second QR code), check both straps, and enter the measured
+   size of a printed black square. The phone remembers it.
+3. Show the runner the quick guide (`runner-quick-guide.pdf`).
+4. Open the run page (first QR code), mount the phone sideways on the runner's chest, and tap **Start**.
+5. Before the first runner, a helper wearing the phone walks the whole course once so every wall is mapped, then
+   taps **Next runner**. The map is kept for every runner after that, so walls beside the runner warn from the first step.
+6. Between runners, tap **Next runner** (restarts the clock and the finish, keeps the map). Hand the phone over
+   without tapping **Stop**: Stop ends the camera session and the map with it.
+7. **Clear course** (two taps) forgets the map; use it only after moving stands.
 
 ## Code
 
 - `js/haptics.js`: **all haptic tuning lives in `HAPTIC_SETTINGS` at the top**, with comments on what each value does:
-  obstacle warnings (`obstacle.style`: `'tone'` from the Max patch, or `'pulse'`), path-clear heartbeat, tracking-lost alarm, and the finish line (which tag ID it is, the guiding beacon, the celebration)
+  obstacle warnings (`obstacle.style`: `'tone'` from the Max patch, or `'pulse'`), path-clear heartbeat, tracking-lost alarm, and the finish line (which tag ID it is, the guiding beacon, the celebration).
+  The distances are `obstacle.warnDistance` (walls ahead, 4 ft), `obstacle.sideWarnDistance` (walls beside, 2 ft),
+  `finish.beacon.range` (4 ft) and `finish.reachDistance` (1.5 ft). If you change them, update `runner-quick-guide.pdf` to match.
 - `js/course.js`: what each tag means (wall sets by width, IDs), wall geometry helpers, AR drawing heights
 - `js/arwalls.js`: draws remembered walls, posts and the finish into the AR camera view (for sighted helpers)
 - `js/aruco-worker.js`: ArUco detection in a Web Worker ([js-aruco2](https://github.com/damianofalcioni/js-aruco2), MIP 36h12 dictionary)
@@ -56,7 +74,7 @@ The inspiration for this project, and its approach to phone-based tracking, come
 - [js-aruco2](https://github.com/damianofalcioni/js-aruco2) v2.0.0 by Damiano Falcioni (MIT): ArUco tag detection and tag artwork.
   A fork of [js-aruco](https://github.com/jcmellado/js-aruco) by Juan Mellado (MIT), a JavaScript port of
   [ArUco](https://www.uco.es/investiga/grupos/ava/portfolio/aruco/) (University of Córdoba)
-- [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) v1.4.4 by Kazuhiko Arase (MIT): the home-page QR code
+- [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) v1.4.4 by Kazuhiko Arase (MIT): the home-page QR codes
 
 ### Methods and references
 

@@ -46,8 +46,9 @@
 //
 //  What plays when (if several things want the same strap, the highest one wins)
 //  -----------------------------------------------------------------------------
-//    1. One-shot sequences: test buzzes and the finish celebration
-//    2. Tracking lost: the "STOP" alarm (alarm)
+//    1. The "STOP" alarm (alarm): tracking lost or unreliable, or tag detection stopped.
+//       It even cuts off a test buzz or the finish tune.
+//    2. One-shot sequences: test buzzes and the finish celebration
 //    3. A stand fairly close: the obstacle tone (or pulses) beats the finish beacon
 //       (finish.beacon.yieldTo). In 'pulse' style, very close = a solid buzz (continuousAt).
 //    4. Finish beacon: higher-pitched double taps pointing toward the finish
@@ -70,7 +71,7 @@
 //    • It is never treated as an obstacle, so walking toward it doesn't trigger warnings.
 //    • Once the phone has seen it and you're within finish.beacon.range (4 ft), a beacon
 //      (higher-pitched double taps) points toward it and speeds up as you get closer.
-//      Until then the finish stays a surprise.
+//      Until then the finish stays a surprise. No beacon through a remembered wall.
 //    • Within finish.reachDistance the celebration plays (finish.celebrate) and,
 //      if quietAfterFinish is true, all other buzzing stops.
 //  To use a different tag as the finish, change finish.tagId and print that ID.
@@ -131,14 +132,18 @@ export const HAPTIC_SETTINGS = {
   //  (test.html has its own on/off checkbox for this)
   idle: { enabled: true, amp: 0.2, len: 0.06, interval: 1.5, freq: null },
 
-  // ---- Tracking lost: "STOP" alarm on both straps -----------------------------------
-  //  Fast, strong stutter. Plays when the phone can't tell where it is.
-  alarm: { amp: 1, len: 0.18, interval: 0.3, freq: null },
+  // ---- "STOP" alarm on both straps --------------------------------------------------
+  //  Fast, strong stutter. Plays whenever the warnings can't be trusted: tracking lost,
+  //  tracking only estimated ("limited") for longer than limitedSec, or no tag-detection
+  //  results for longer than detectStaleSec while tracking is fine.
+  alarm: { amp: 1, len: 0.18, interval: 0.3, freq: null, limitedSec: 1.0, detectStaleSec: 1.5 },
 
   // ---- Finish line ------------------------------------------------------------------
   finish: {
     tagId: 100,            // which tag ID is the finish (print it from tags.html)
     reachDistance: 0.457,  // meters: closer than this counts as "finished" (0.457 m = 1.5 ft)
+    holdSec: 0.5,          // must stay within reachDistance this long, with tracking OK and no
+                           //   remembered wall between you and the finish (no finishing through a wall)
     quietAfterFinish: true,// after finishing, stop all other buzzing
 
     // Beacon: guides the runner toward the finish once it has been seen.
@@ -274,6 +279,8 @@ export function finishBeacon(finish, cfg = HAPTIC_SETTINGS.finish) {
 //    h.playFinish();              // celebration
 //    h.burst('L', 500);           // test buzz: 'L' | 'R' | 'B'
 //    h.quiet = true;              // silence everything except one-shot sequences
+//    h.cancelSequences();         // cut off a test buzz or the finish tune
+//    h.silence();                 // everything off (Stop)
 // =====================================================================================
 
 const LOOKAHEAD = 0.12;   // seconds of pulses scheduled ahead of time
@@ -408,6 +415,26 @@ export class Haptics {
     return t - start;
   }
 
+  /** Stop any one-shot sequence (test buzz, finish tune) right now. */
+  cancelSequences() {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    for (const s of this.sides) {
+      this._reset(s, now);
+      s.overrideUntil = 0;
+      s.mode = 'off';
+    }
+  }
+
+  /** Everything off at once (used by Stop): no warnings, no heartbeat, no tune. */
+  silence() {
+    this.setAlarm(false);
+    this.setObstacles([]);
+    this.setBeacon(0, 0);
+    this.quiet = true;
+    this.cancelSequences();
+  }
+
   _reset(s, at) {
     s.gain.gain.cancelScheduledValues(at);
     s.osc.frequency.cancelScheduledValues(at);
@@ -423,7 +450,10 @@ export class Haptics {
     const horizon = now + LOOKAHEAD;
 
     for (const s of this.sides) {
-      if (now < s.overrideUntil) continue;          // a one-shot sequence is playing
+      if (now < s.overrideUntil) {                  // a one-shot sequence is playing...
+        if (!this.alarm || this.quiet) continue;
+        s.overrideUntil = 0;                        // ...but the STOP alarm cuts it off
+      }
       const p = this._pattern(s);
       const g = s.gain.gain;
 
