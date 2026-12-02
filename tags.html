@@ -42,9 +42,8 @@
 </head>
 <body>
 <div class="controls">
-  <h1>🦇 Stand tags</h1>
-  <p>Each tag is a <b>wall of a set width</b>, centered on its stand. The wall runs left–right along the face of the tag, so turn the tag to aim the wall. Tags are named by width: <b>5a–5e</b> are all 5 ft walls.</p>
-  <p>Print at <b>100% / "Actual size"</b>, measure one black square and enter that size in the test page. Glue to foam board, clip to the stand with the arrow up, at the same height as the phone on the runner's chest.</p>
+  <h1>Stand tags</h1>
+  <p>Each tag is a wall centered on its stand, running along the tag's face. Print at 100%, mount arrow up at chest height, and enter the black square's size on the <a href="test.html">test page</a>.</p>
   <table class="sets" id="sets"></table>
   <div class="form">
     <label>Print
@@ -60,7 +59,6 @@
     <label>Black square (cm) <input type="number" id="size" min="3" max="19" step="0.5" value="16"></label>
     <button id="print">Print <span id="count"></span></button>
   </div>
-  <p>Wall sets and tag IDs are defined in <code>js/course.js</code>; the finish tag ID in <code>js/haptics.js</code>. Reprint after changing them.</p>
 </div>
 <div id="pages"></div>
 
@@ -81,7 +79,7 @@
       const n = Math.min(g.count, 10), last = 'abcdefghij'[n - 1];
       return `<tr><td><b>${g.feet}a – ${g.feet}${last}</b></td><td>${g.feet} ft</td><td>${g.firstId}–${g.firstId + n - 1}</td></tr>`;
     }).join('') +
-    `<tr><td><b>🏁 Finish</b></td><td>(not a wall)</td><td>${FINISH_ID}</td></tr>`;
+    `<tr><td><b>Finish</b></td><td>(not a wall)</td><td>${FINISH_ID}</td></tr>`;
 
   function ids() {
     const mode = $('mode').value;
@@ -99,7 +97,7 @@
       .replace('viewBox="0 0 10 10"', `viewBox="1 1 8 8" width="${size}cm" height="${size}cm" shape-rendering="crispEdges"`);
     const info = tagInfo(id);
     let name, what, diagram = '';
-    if (info.kind === 'finish') { name = '🏁 FINISH'; what = 'Finish line'; }
+    if (info.kind === 'finish') { name = 'FINISH'; what = 'Finish line'; }
     else if (info.kind === 'wall') {
       name = info.label.toUpperCase();
       what = `${info.feet} ft wall`;

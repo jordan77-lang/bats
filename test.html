@@ -84,8 +84,8 @@
 <body>
 <div id="app">
   <div class="setup">
-    <h1>🦇 Brigade of Bats: hardware test</h1>
-    <p class="sub">Run this on the phone you'll wear, with the straps plugged in. Print tags from <a href="tags.html">tags.html</a>.</p>
+    <h1>Hardware test</h1>
+    <p class="sub">Use the phone you'll wear, with the straps plugged in.</p>
 
     <section>
       <h2>1. Phone check</h2>
@@ -93,44 +93,40 @@
     </section>
 
     <section>
-      <h2>2. Straps <small>(left channel → left strap)</small></h2>
+      <h2>2. Straps</h2>
       <div class="row"><button class="primary" id="audio-start">Start audio</button></div>
       <div class="row">
         <button data-burst="L" disabled>Buzz LEFT</button>
         <button data-burst="R" disabled>Buzz RIGHT</button>
         <button data-burst="B" disabled>Both</button>
       </div>
-      <div class="row"><button id="sweep" disabled>Sweep L → R → L</button><button id="play-finish" disabled>🏁 Finish celebration</button></div>
+      <div class="row"><button id="sweep" disabled>Sweep L → R → L</button><button id="play-finish" disabled>Finish tune</button></div>
       <label class="field">Pulse frequency <span class="val" id="freq-val">50 Hz</span>
         <input type="range" id="freq" min="25" max="120" step="1" value="50"></label>
       <label class="field">Volume <span class="val" id="vol-val">100%</span>
         <input type="range" id="vol" min="0" max="1" step="0.01" value="1"></label>
-      <label class="check"><input type="checkbox" id="idle"> Soft heartbeat when the path is clear</label>
+      <label class="check"><input type="checkbox" id="idle"> Heartbeat when clear</label>
 
       <h2 style="margin-top:16px">Obstacle simulator</h2>
       <label class="check"><input type="checkbox" id="sim" disabled> Simulate a tag</label>
-      <label class="check"><input type="checkbox" id="sim-finish"> It's the finish tag (feel the beacon instead of a warning)</label>
+      <label class="check"><input type="checkbox" id="sim-finish"> Finish tag</label>
       <label class="field">Distance <span class="val" id="sim-d-val">0.80 m</span>
         <input type="range" id="sim-d" min="0.05" max="2" step="0.01" value="0.8"></label>
       <label class="field">Direction <span class="val" id="sim-b-val">straight ahead</span>
         <input type="range" id="sim-b" min="-90" max="90" step="1" value="0"></label>
       <div class="meter"><span>L</span><div class="bar"><i id="m-l"></i></div><span>R</span><div class="bar"><i id="m-r"></i></div></div>
-      <p class="note">Set the phone volume to max, then adjust strength on each Woojer strap.</p>
+      <p class="note">Phone volume at max; set strength on each strap.</p>
     </section>
 
     <section>
       <h2>3. Tag test (AR)</h2>
-      <label class="check">Tag black square size
+      <label class="check">Printed black square
         <input type="number" id="tag-size" min="2" max="60" step="0.1" value="16"> cm</label>
-      <p class="note" style="margin-top:-4px">Measure the printed black square. Distance accuracy depends on this.</p>
       <label class="check">Detection resolution
         <select id="res"><option value="480">480 px (fast)</option><option value="640" selected>640 px</option><option value="960">960 px (longer range)</option></select></label>
-      <label class="check"><input type="checkbox" id="buzz-tags" checked> Buzz straps for nearby tags</label>
+      <label class="check"><input type="checkbox" id="buzz-tags" checked> Buzz straps</label>
       <div class="row"><button class="primary" id="ar-start">Start AR tag test</button></div>
-      <p class="note">📱 For a wider view, mount the phone <b>sideways (landscape)</b>: it sees roughly twice as wide as upright. Turn on auto-rotate and turn the phone before tapping Start; the "Camera" line in the AR screen shows how many degrees wide the view is.</p>
-      <p class="note">Point the camera at a tag. You'll see its ID, distance and direction. Tags stay remembered after they leave the view (until Reset or Exit), pinned to ARCore anchors so they stay put as tracking corrects itself. The map zooms out to show every remembered wall; the table lists the 6 nearest.</p>
-      <p class="note">🧱 Each tag is a wall of a set width (5c = 5 ft), centered on its stand and running along the tag's face. The map in the corner shows where the phone thinks each wall is; walk up close to a tag to sharpen its angle. Edit the sets in <code>js/course.js</code>.</p>
-      <p class="note">🏁 Tag <b id="finish-id"></b> is the finish line: once you are within 4 ft it guides you with a double-tap beacon, and it buzzes "Shave and a haircut… two bits" when you get within 1.5 ft of it. Change it in <code>js/haptics.js</code>.</p>
+      <p class="note">Mount the phone sideways for a wider view (turn on auto-rotate first).</p>
     </section>
   </div>
 
@@ -145,7 +141,7 @@
       </table>
     </div>
     <canvas id="thumb"></canvas>
-    <canvas id="map" title="Top-down map: you are the blue arrow. Zooms out to show every remembered wall."></canvas>
+    <canvas id="map" title="Map: you are the blue arrow"></canvas>
     <div class="hud-buttons">
       <button id="hud-buzz">Buzz: on</button>
       <button id="hud-walls">Walls: on</button>
@@ -210,9 +206,9 @@ function setCheck(k, state, text) {
 }
 
 async function runChecks() {
-  setCheck('https', isSecureContext ? 'ok' : 'bad', isSecureContext ? 'Served securely.' : 'Open this page over https:// (GitHub Pages does this).');
-  setCheck('cam', 'wait', 'Checked when you start the AR tag test.');
-  setCheck('audio', 'wait', 'Tap "Start audio", then try the buzz buttons.');
+  setCheck('https', isSecureContext ? 'ok' : 'bad', isSecureContext ? '' : 'Open this page over https://.');
+  setCheck('cam', 'wait', 'Checked when AR starts.');
+  setCheck('audio', 'wait', 'Tap Start audio.');
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
   if (!navigator.xr) {
     setCheck('xr', 'bad', ios ? 'iPhone/iPad browsers have no WebXR AR. Use an Android phone with Chrome.' : 'No WebXR here. Use Chrome on Android.');
@@ -221,7 +217,7 @@ async function runChecks() {
   }
   try {
     const ok = await navigator.xr.isSessionSupported('immersive-ar');
-    setCheck('xr', ok ? 'ok' : 'bad', ok ? 'immersive-ar is supported.' : 'immersive-ar not supported. Install/update "Google Play Services for AR" and Chrome.');
+    setCheck('xr', ok ? 'ok' : 'bad', ok ? '' : 'Not supported. Update Chrome and Google Play Services for AR.');
     $('ar-start').disabled = !ok;
   } catch (e) {
     setCheck('xr', 'bad', String(e.message || e));
@@ -229,9 +225,7 @@ async function runChecks() {
 }
 runChecks();
 keepScreenOn((on, err) => setCheck('wake', on ? 'ok' : err ? 'warn' : 'wait',
-  on ? 'The screen won\'t time out while this page is open.'
-     : err ? `Couldn't keep the screen on (${err.message}). Set a long screen timeout in Android settings.`
-     : 'Paused while the page is hidden; tap the page to turn it back on.'));
+  on ? '' : err ? 'Raise the screen timeout in Android settings.' : 'Tap the page to turn it back on.'));
 
 // ---------- 2. straps ----------
 async function startAudio() {
@@ -243,7 +237,7 @@ async function startAudio() {
     document.querySelectorAll('[data-burst], #sweep, #sim, #play-finish').forEach((b) => (b.disabled = false));
     $('audio-start').textContent = 'Audio running';
     $('audio-start').classList.remove('primary');
-    setCheck('audio', 'ok', `Running at ${haptics.ctx.sampleRate} Hz. Each buzz button should only shake its own strap.`);
+    setCheck('audio', 'ok', 'Each buzz button should shake only its own strap.');
   } catch (e) {
     setCheck('audio', 'bad', String(e.message || e));
   }
@@ -291,14 +285,13 @@ $('hud-clear').addEventListener('click', () => { runner.reset(); $('finish-banne
 $('hud-walls').addEventListener('click', () => { runner.showWalls = !runner.showWalls; $('hud-walls').textContent = 'Walls: ' + (runner.showWalls ? 'on' : 'off'); });
 $('hud-thumb').addEventListener('click', () => { showThumb = runner.wantThumb = !showThumb; $('thumb').classList.toggle('show', showThumb); });
 $('hud-buzz').addEventListener('click', () => { runner.buzzOn = !runner.buzzOn; $('hud-buzz').textContent = 'Buzz: ' + (runner.buzzOn ? 'on' : 'off'); });
-$('finish-id').textContent = FINISH.tagId;
 // Taps on the overlay shouldn't count as AR "select" input.
 $('app').addEventListener('beforexrselect', (e) => e.preventDefault());
 
 runner.onCamera = (text) => setCheck('cam', 'ok', text);
 runner.onTick = drawHud;
 runner.onMarkers = (list) => { overlayMarkers = list; drawOverlay(); };
-runner.onFinish = (s) => { $('finish-banner').textContent = `🏁 FINISHED in ${fmtTime(s)}`; };
+runner.onFinish = (s) => { $('finish-banner').textContent = `Finished ${fmtTime(s)}`; };
 runner.onThumb = (pixels, W, H) => {
   const t = $('thumb'); t.width = W; t.height = H;
   t.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(pixels), W, H), 0, 0);
@@ -344,7 +337,7 @@ function drawHud() {
   const targets = runner.targets();
   const rows = [...targets].sort((a, b) => a.distance - b.distance).slice(0, 6).map((t) => {
     const ago = (now - t.lastSeen) / 1000;
-    const name = t.info.kind === 'finish' ? '🏁' : t.info.label;
+    const name = t.info.kind === 'finish' ? 'Finish' : t.info.label;
     const kind = t.info.kind === 'wall' ? `${t.info.feet} ft wall` : t.info.kind === 'finish' ? 'finish' : 'post';
     return `<tr><td class="big">${name}<div class="kind">${kind}</div></td>` +
       `<td class="big">${(t.distance / FEET).toFixed(1)} ft<div class="kind">${t.distance.toFixed(2)} m</div></td>` +
@@ -401,7 +394,7 @@ function drawMap(targets) {
       }
       ctx.beginPath(); ctx.arc(cx, cy, t.info.kind === 'finish' ? 6 : 3.5, 0, Math.PI * 2); ctx.fill();
       ctx.font = '600 11px system-ui';
-      ctx.fillText(t.info.kind === 'finish' ? '🏁' : t.info.label, cx + 6, cy - 6);
+      ctx.fillText(t.info.kind === 'finish' ? 'Finish' : t.info.label, cx + 6, cy - 6);
     }
   }
   ctx.fillStyle = '#6ea8ff';   // you
@@ -425,7 +418,7 @@ function drawOverlay() {
     ctx.lineWidth = 4 * devicePixelRatio; ctx.strokeStyle = '#4cc38a'; ctx.stroke();
     ctx.fillStyle = '#4cc38a'; ctx.font = `${18 * devicePixelRatio}px system-ui`;
     const info = tagInfo(m.id);
-    const label = info.kind === 'finish' ? '🏁 FINISH' : info.kind === 'wall' ? `${info.label} (${info.feet} ft wall)` : info.label;
+    const label = info.kind === 'finish' ? 'FINISH' : info.kind === 'wall' ? `${info.label} (${info.feet} ft wall)` : info.label;
     ctx.fillText(`${label}  ${(m.range / FEET).toFixed(1)} ft`, m.corners[0].x * sx, m.corners[0].y * sy - 8 * devicePixelRatio);
   }
 }

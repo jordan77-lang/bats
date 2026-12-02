@@ -47,10 +47,10 @@
 </head>
 <body>
 <div id="app">
-  <h1>🦇 Run the maze</h1>
+  <h1>Run the maze</h1>
   <div class="panel">
     <div id="timer">0:00</div>
-    <div id="status">Checking the phone…</div>
+    <div id="status">Checking…</div>
     <div id="finish-banner"></div>
     <div class="buttons">
       <button id="start" disabled>Start</button>
@@ -59,9 +59,8 @@
     </div>
   </div>
   <div class="notes">
-    <p><b>Start</b> opens the camera and the straps and starts the clock. <b>Stop</b> ends the run.
-      <b>Reset</b> forgets the course and restarts the clock for the next runner, without leaving the camera.</p>
-    <p>Before starting: straps plugged in and switched on, phone volume at max, phone mounted sideways on the chest.</p>
+    <p>Straps on, phone volume at max, phone sideways on the chest.</p>
+    <p>Reset clears the course for the next runner.</p>
     <p id="settings"></p>
     <p id="wake"></p>
   </div>
@@ -80,14 +79,14 @@ const $ = (id) => document.getElementById(id);
 const saved = (k, d) => { try { const v = localStorage.getItem('bats.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } };
 const tagSizeCm = +saved('tagSizeCm', 16);
 const resolution = +saved('res', '640');
-$('settings').innerHTML = `Tag size ${tagSizeCm} cm · detection ${resolution} px. Change these in the <a href="test.html">hardware test</a>.`;
+$('settings').innerHTML = `Tag size ${tagSizeCm} cm (<a href="test.html">change</a>)`;
 
 const haptics = new Haptics();   // path-clear heartbeat on, so the runner can feel it's working
 const runner = new CourseRunner({ haptics, overlayRoot: $('app'), tagSizeCm: () => tagSizeCm, resolution: () => resolution });
 
 keepScreenOn((on, err) => {
-  $('wake').textContent = on ? '✓ The screen will stay on.'
-    : err ? `⚠ Couldn't keep the screen on (${err.message}). Set a long screen timeout in Android settings.` : '';
+  // Only speak up when it fails.
+  $('wake').textContent = !on && err ? 'Screen may time out: raise the screen timeout in Android settings.' : '';
 });
 
 function setButtons() {
@@ -98,19 +97,19 @@ function setButtons() {
 
 let arSupported = false;
 (async () => {
-  if (!navigator.xr) { $('status').textContent = 'This browser has no WebXR AR. Use Chrome on an Android phone.'; return; }
+  if (!navigator.xr) { $('status').textContent = 'Needs Chrome on Android.'; return; }
   try { arSupported = await navigator.xr.isSessionSupported('immersive-ar'); } catch {}
-  $('status').textContent = arSupported ? 'Ready. Tap Start.' : 'AR not supported here. Update Chrome and Google Play Services for AR.';
+  $('status').textContent = arSupported ? 'Ready' : 'AR not supported. Update Chrome and Google Play Services for AR.';
   setButtons();
 })();
 
 function showStatus() {
   $('timer').textContent = fmtTime(runner.elapsed());
   const t = runner.tracking;
-  const track = t === 'ok' ? 'Tracking OK' : t === 'lost' ? '<span class="lost">Tracking LOST: stand still</span>'
+  const track = t === 'ok' ? 'Tracking OK' : t === 'lost' ? '<span class="lost">Lost tracking: stand still</span>'
     : t === 'limited' ? '<span class="lost">Tracking limited</span>' : 'Starting…';
   const n = runner.tags.size;
-  $('status').innerHTML = `${track} · <b>${n}</b> ${n === 1 ? 'stand' : 'stands'} remembered`;
+  $('status').innerHTML = `${track} · <b>${n}</b> ${n === 1 ? 'wall' : 'walls'}`;
 }
 
 $('start').addEventListener('click', async () => {
@@ -119,7 +118,7 @@ $('start').addEventListener('click', async () => {
   try {
     await runner.start();
   } catch (e) {
-    $('status').textContent = `Couldn't start the camera (${e.message}).`;
+    $('status').textContent = `Couldn't start the camera: ${e.message}`;
     setButtons();
     return;
   }
@@ -134,10 +133,10 @@ $('reset').addEventListener('click', () => { runner.reset(); $('finish-banner').
 $('app').addEventListener('beforexrselect', (e) => e.preventDefault());
 
 runner.onTick = showStatus;
-runner.onFinish = (s) => { $('finish-banner').textContent = `🏁 FINISHED in ${fmtTime(s)}`; };
+runner.onFinish = (s) => { $('finish-banner').textContent = `Finished ${fmtTime(s)}`; };
 runner.onEnd = () => {
   document.body.classList.remove('in-ar');
-  $('status').textContent = runner.finished ? 'Run over. Tap Start for the next runner.' : 'Stopped. Tap Start to run again.';
+  $('status').textContent = runner.finished ? 'Finished' : 'Stopped';
   setButtons();
 };
 </script>
