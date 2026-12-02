@@ -15,6 +15,7 @@ hallway stays quiet. The finish stays hidden until you're within 4 ft, then a ta
 | `run.html` | Running the maze: Start, Stop, Reset and a clock. Second QR code on the home page |
 | `test.html` | Hardware test: phone support, left/right strap wiring, obstacle simulator, live tag distance in AR, tag size setting |
 | `tags.html` | Printable tags, one per page |
+| `runner-quick-guide.pdf` | One-page guide for runners on reading the buzzes (linked from the home page) |
 
 ## Hardware
 
