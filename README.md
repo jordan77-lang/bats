@@ -3,8 +3,9 @@
 Blindfolded obstacle course with haptic "echolocation". A chest-mounted Android phone (Chrome + WebXR AR)
 reads ArUco tags on mic stands, remembers where each stand is, and drives two Woojer haptic straps
 (left audio channel → left strap, right → right). Near a wall the straps play a tone whose pitch drops as you
-get closer (129 Hz at 3 m down to 49 Hz within 3 inches, from the team's Max 9 patch); a parking-sensor
-pulse style is also available.
+get closer (129 Hz at 4 ft down to 49 Hz within 3 inches, from the team's Max 9 patch); a parking-sensor
+pulse style is also available. Walls beside you only hum within 2 ft, so walking down the middle of a ~6 ft
+hallway stays quiet. The finish stays hidden until you're within 4 ft, then a tap-tap beacon points to it.
 
 ## Pages
 

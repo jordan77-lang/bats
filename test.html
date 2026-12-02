@@ -110,8 +110,8 @@
       <h2 style="margin-top:16px">Obstacle simulator</h2>
       <label class="check"><input type="checkbox" id="sim" disabled> Simulate a tag</label>
       <label class="check"><input type="checkbox" id="sim-finish"> It's the finish tag (feel the beacon instead of a warning)</label>
-      <label class="field">Distance <span class="val" id="sim-d-val">2.0 m</span>
-        <input type="range" id="sim-d" min="0.05" max="3.5" step="0.01" value="2"></label>
+      <label class="field">Distance <span class="val" id="sim-d-val">0.80 m</span>
+        <input type="range" id="sim-d" min="0.05" max="2" step="0.01" value="0.8"></label>
       <label class="field">Direction <span class="val" id="sim-b-val">straight ahead</span>
         <input type="range" id="sim-b" min="-90" max="90" step="1" value="0"></label>
       <div class="meter"><span>L</span><div class="bar"><i id="m-l"></i></div><span>R</span><div class="bar"><i id="m-r"></i></div></div>
@@ -130,7 +130,7 @@
       <p class="note">📱 For a wider view, mount the phone <b>sideways (landscape)</b>: it sees roughly twice as wide as upright. Turn on auto-rotate and turn the phone before tapping Start; the "Camera" line in the AR screen shows how many degrees wide the view is.</p>
       <p class="note">Point the camera at a tag. You'll see its ID, distance and direction. Tags stay remembered after they leave the view (until Reset or Exit), pinned to ARCore anchors so they stay put as tracking corrects itself. The map zooms out to show every remembered wall; the table lists the 6 nearest.</p>
       <p class="note">🧱 Each tag is a wall of a set width (5c = 5 ft), centered on its stand and running along the tag's face. The map in the corner shows where the phone thinks each wall is; walk up close to a tag to sharpen its angle. Edit the sets in <code>js/course.js</code>.</p>
-      <p class="note">🏁 Tag <b id="finish-id"></b> is the finish line: it guides you with a double-tap beacon and buzzes "Shave and a haircut… two bits" when you get within 1.5 ft of it. Change it in <code>js/haptics.js</code>.</p>
+      <p class="note">🏁 Tag <b id="finish-id"></b> is the finish line: once you are within 4 ft it guides you with a double-tap beacon, and it buzzes "Shave and a haircut… two bits" when you get within 1.5 ft of it. Change it in <code>js/haptics.js</code>.</p>
     </section>
   </div>
 

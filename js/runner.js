@@ -23,7 +23,7 @@
 //    onCamera(text) once per session, onThumb(pixels, W, H), onEnd().
 // =====================================================================================
 
-import { HAPTIC_SETTINGS, finishBeacon } from './haptics.js';
+import { HAPTIC_SETTINGS, finishBeacon, warnDistanceAt } from './haptics.js';
 import { locateTag, relativeToCamera } from './tagmath.js';
 import { tagInfo, wallEnds, closestPoint, AR_VIEW } from './course.js';
 import { createWallRenderer } from './arwalls.js';
@@ -332,7 +332,8 @@ function arShapes(targets) {
   const o = HAPTIC_SETTINGS.obstacle;
   return targets.map((t) => {
     const y0 = t.center.y - AR_VIEW.tagHeightM, y1 = y0 + AR_VIEW.wallHeightM;
-    const urgency = Math.min(1, Math.max(0, (o.warnDistance - t.distance) / (o.warnDistance - o.dangerDistance)));
+    const warn = warnDistanceAt(t.bearing, o);   // same trigger distance the straps use
+    const urgency = Math.min(1, Math.max(0, (warn - t.distance) / (warn - Math.min(o.dangerDistance, warn / 2))));
     if (t.info.kind === 'finish') return { kind: 'finish', center: t.center, y0, y1, reach: FINISH.reachDistance };
     if (t.ends) return { kind: 'wall', a: t.ends[0], b: t.ends[1], center: t.center, y0, y1, urgency };
     return { kind: 'post', center: t.center, y0, y1, urgency };

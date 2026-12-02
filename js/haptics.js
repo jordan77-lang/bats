@@ -26,9 +26,10 @@
 //
 //  Obstacles use one of two styles (obstacle.style):
 //    'tone'   (default, from the Max patch) A steady tone that is on whenever a wall is
-//             within warnDistance. Its PITCH tells you how close: 129 Hz at the edge of
-//             range, sliding down to 49 Hz when you're within 3 inches. Lower pitch also
-//             shakes a Woojer strap harder, so close walls feel deeper AND stronger.
+//             within warnDistance ahead (4 ft) or sideWarnDistance beside you (2 ft). Its
+//             PITCH tells you how close: 129 Hz at the edge of range, sliding down to 49 Hz
+//             when you're within 3 inches. Lower pitch also shakes a Woojer strap harder,
+//             so close walls feel deeper AND stronger.
 //    'pulse'  Parking-sensor style: taps that get faster and stronger as you get closer.
 //
 //  Everything else (heartbeat, alarm, finish beacon, celebration) is built from short
@@ -59,14 +60,17 @@
 //  ahead, +90° = directly right, −90° = directly left. Anything within ±straightAheadDeg
 //  buzzes BOTH straps. Beyond that, the far-side strap fades out over fadeDeg degrees,
 //  so a stand at your right side only buzzes the right strap.
+//  Walls beside you also wait until they're closer before buzzing (sideWarnDistance), so
+//  walking down the middle of a hallway stays quiet.
 //
 //  Finish line
 //  -----------
 //  One tag is the FINISH (finish.tagId). Put it on its own stand at the end of the course.
 //    • Print it from tags.html with the "Print finish tag" button.
 //    • It is never treated as an obstacle, so walking toward it doesn't trigger warnings.
-//    • Once the phone has seen it, a beacon (higher-pitched double taps) points toward it
-//      and speeds up as you get closer. See finish.beacon.
+//    • Once the phone has seen it and you're within finish.beacon.range (4 ft), a beacon
+//      (higher-pitched double taps) points toward it and speeds up as you get closer.
+//      Until then the finish stays a surprise.
 //    • Within finish.reachDistance the celebration plays (finish.celebrate) and,
 //      if quietAfterFinish is true, all other buzzing stops.
 //  To use a different tag as the finish, change finish.tagId and print that ID.
@@ -81,7 +85,16 @@ export const HAPTIC_SETTINGS = {
   // ---- Obstacles: mic stands (and later, walls between stands) ---------------------
   obstacle: {
     style: 'tone',         // 'tone' = Max-patch pitch tone (see top), 'pulse' = parking-sensor pulses
-    warnDistance: 3.0,     // meters: walls/stands closer than this start buzzing
+    warnDistance: 1.22,    // meters: walls AHEAD closer than this start buzzing (1.22 m = 4 ft).
+                           //   Every wall in the maze is within 10 ft, so keep this well under
+                           //   3 m or the runner feels every wall all the time.
+    sideWarnDistance: 0.61,// meters: walls BESIDE you (sideDeg or more off to the side) start
+                           //   buzzing only this close (0.61 m = 2 ft). The halls are ~6 ft wide,
+                           //   so walking down the middle (3 ft from each wall) stays quiet and
+                           //   only drifting toward a wall makes it hum. Set equal to
+                           //   warnDistance to treat side walls like walls ahead.
+    sideDeg: 60,           // a wall this many degrees or more off to the side counts as "beside";
+                           //   between straightAheadDeg and here, the trigger distance blends.
     dangerDistance: 0.6,   // meters: at or inside this distance = maximum urgency. Used by
                            //   'pulse' style, by the beacon hand-off (yieldTo) and by the
                            //   AR view's wall colors.
@@ -131,7 +144,8 @@ export const HAPTIC_SETTINGS = {
     // Beacon: guides the runner toward the finish once it has been seen.
     beacon: {
       enabled: true,
-      range: 6.0,          // meters: beacon only plays when the finish is closer than this
+      range: 1.22,         // meters: beacon only plays when the finish is closer than this
+                           //   (1.22 m = 4 ft), so the finish stays a surprise until you're close
       freq: 90,            // higher pitch than obstacles so it feels different
       amp: 0.6,
       taps: 2,             // double tap...
@@ -180,13 +194,25 @@ export function sideWeights(bearing, cfg = HAPTIC_SETTINGS.obstacle) {
 }
 
 /**
+ * How close (meters) something at `bearing` must be before it buzzes: warnDistance straight
+ * ahead, sideWarnDistance beside you, blended in between.
+ */
+export function warnDistanceAt(bearing, cfg = HAPTIC_SETTINGS.obstacle) {
+  const side = cfg.sideWarnDistance ?? cfg.warnDistance;
+  const s = clamp01((Math.abs(bearing) - cfg.straightAheadDeg) / ((cfg.sideDeg ?? 60) - cfg.straightAheadDeg));
+  return lerp(cfg.warnDistance, side, s);
+}
+
+/**
  * Obstacles -> [leftUrgency, rightUrgency], each 0..1.
  * @param targets [{ distance (m), bearing (deg, + = right) }]
  */
 export function obstacleUrgency(targets, cfg = HAPTIC_SETTINGS.obstacle) {
   let l = 0, r = 0;
   for (const { distance, bearing } of targets) {
-    let u = clamp01((cfg.warnDistance - distance) / (cfg.warnDistance - cfg.dangerDistance));
+    const warn = warnDistanceAt(bearing, cfg);
+    const danger = Math.min(cfg.dangerDistance, warn / 2);
+    let u = clamp01((warn - distance) / (warn - danger));
     if (Math.abs(bearing) > cfg.behindDeg) u *= cfg.behindStrength;
     const [wl, wr] = sideWeights(bearing, cfg);
     l = Math.max(l, u * wl);
@@ -206,7 +232,8 @@ export function obstacleTone(targets, cfg = HAPTIC_SETTINGS.obstacle) {
   const t = cfg.tone;
   const out = [null, null], best = [0, 0];
   for (const { distance, bearing } of targets) {
-    const closeness = clamp01((cfg.warnDistance - distance) / (cfg.warnDistance - t.nearDistance));
+    const warn = warnDistanceAt(bearing, cfg);
+    const closeness = clamp01((warn - distance) / (warn - t.nearDistance));
     if (closeness <= 0) continue;
     const behind = Math.abs(bearing) > cfg.behindDeg ? cfg.behindStrength : 1;
     sideWeights(bearing, cfg).forEach((w, i) => {
