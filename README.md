@@ -3,9 +3,8 @@
 Blindfolded obstacle course with haptic "echolocation". A chest-mounted Android phone (Chrome + WebXR AR)
 reads ArUco tags on mic stands, remembers where each stand is, and drives two Woojer haptic straps
 (left audio channel → left strap, right → right). Near a wall the straps play a tone whose pitch drops as you
-get closer (129 Hz at 4 ft down to 49 Hz within 3 inches, from the team's Max 9 patch); a parking-sensor
-pulse style is also available. Walls beside you only hum within 2 ft, so walking down the middle of a ~6 ft
-hallway stays quiet. The finish stays hidden until you're within 4 ft, then a tap-tap beacon points to it;
+get closer (129 Hz at about 10 ft down to 49 Hz within 3 inches, from the team's Max 9 patch); a parking-sensor
+pulse style is also available. Within about 20 ft of the finish a tap-tap beacon points to it;
 within 1.5 ft the straps play "Shave and a haircut... two bits" until a helper taps Next runner or Stop.
 If the warnings can't be trusted (tracking lost or unreliable, tag detection stopped, audio stopped), both straps
 stutter STOP and the run page says why.
@@ -58,8 +57,8 @@ Made for GAME 520: Movement and Computing, in the graduate program of the GAME S
 
 - `js/haptics.js`: **all haptic tuning lives in `HAPTIC_SETTINGS` at the top**, with comments on what each value does:
   obstacle warnings (`obstacle.style`: `'tone'` from the Max patch, or `'pulse'`), path-clear heartbeat, tracking-lost alarm, and the finish line (which tag ID it is, the guiding beacon, the celebration).
-  The distances are `obstacle.warnDistance` (walls ahead, 4 ft), `obstacle.sideWarnDistance` (walls beside, 2 ft),
-  `finish.beacon.range` (4 ft) and `finish.reachDistance` (1.5 ft). If you change them, update `runner-quick-guide.pdf` to match.
+  The distances are `obstacle.warnDistance` (walls ahead, 3 m ≈ 10 ft), `obstacle.sideWarnDistance` (walls beside, also 3 m),
+  `finish.beacon.range` (6 m ≈ 20 ft) and `finish.reachDistance` (1.5 ft). If you change them, update `runner-quick-guide.pdf` to match.
 - `js/course.js`: what each tag means (wall sets by width, IDs), wall geometry helpers, AR drawing heights
 - `js/arwalls.js`: draws remembered walls, posts and the finish into the AR camera view (for sighted helpers)
 - `js/aruco-worker.js`: ArUco detection in a Web Worker ([js-aruco2](https://github.com/damianofalcioni/js-aruco2), MIP 36h12 dictionary)
