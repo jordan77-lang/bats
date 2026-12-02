@@ -22,13 +22,15 @@
 //    runner.stop();          // leave AR; straps go silent
 //    runner.problem          // '' when healthy, else why the STOP alarm is on (for the screen)
 //  Hooks (optional functions): onTick() about 10×/s, onMarkers(list), onFinish(seconds),
-//    onCamera(text) once per session, onThumb(pixels, W, H), onEnd().
+//    onCamera(text) once per session, onThumb(pixels, W, H), onEnd(),
+//    onUiTurn(degrees) when the phone turns (see js/upright.js).
 // =====================================================================================
 
 import { HAPTIC_SETTINGS, finishBeacon, warnDistanceAt } from './haptics.js';
 import { locateTag, relativeToCamera } from './tagmath.js';
 import { tagInfo, wallEnds, closestPoint, AR_VIEW } from './course.js';
 import { createWallRenderer } from './arwalls.js';
+import { uprightTurn } from './upright.js';
 
 const FINISH = HAPTIC_SETTINGS.finish;
 const MOVED_M = 1.0;   // a stand re-seen this far (meters) from where it was remembered was moved
@@ -67,6 +69,7 @@ export class CourseRunner {
     this._lastResultAt = 0;       // last tag-detection result
     this._okSince = 0;            // when tracking last became OK
     this._limitedSince = 0;       // when tracking last became "limited"
+    this.uiTurn = 0;              // degrees to turn the on-screen controls upright (js/upright.js)
   }
 
   get inAR() { return !!this.session; }
@@ -149,6 +152,7 @@ export class CourseRunner {
 
   _onEnd() {
     this.session = null;
+    if (this.uiTurn) { this.uiTurn = 0; this.onUiTurn?.(0); }
     this.worker?.terminate(); this.worker = null;
     this.problem = '';
     this.haptics.silence();
@@ -191,6 +195,8 @@ export class CourseRunner {
     if (pose) {
       const view = pose.views[0];
       this.lastCamPose = new Float32Array(view.transform.matrix);
+      const turn = uprightTurn(this.lastCamPose, this.uiTurn);
+      if (turn !== this.uiTurn) { this.uiTurn = turn; this.onUiTurn?.(turn); }
       if (view.camera && !this._busy && this.worker) this._grabFrame(view);
     }
 

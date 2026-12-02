@@ -77,6 +77,14 @@
     .hud-buttons { left: auto; width: min(60vw, 520px); }
     .hud-buttons button { padding: 8px 4px; }
   }
+  /* Phone sideways but the page wasn't rotated: #hud-frame is turned upright (js/upright.js),
+     and these mirror the landscape layout inside it (sizes in % of the turned frame). */
+  body.sideways .hud-panel { left: auto; width: min(48%, 440px); max-height: calc(100% - 80px); overflow-y: auto; font-size: .8rem; padding: 8px 10px; }
+  body.sideways td.big { font-size: 1rem; }
+  body.sideways #map { width: 140px; height: 140px; bottom: 64px; }
+  body.sideways #thumb { right: auto; left: 156px; bottom: 64px; }
+  body.sideways .hud-buttons { left: auto; width: min(60%, 520px); }
+  body.sideways .hud-buttons button { padding: 8px 4px; }
   #finish-banner:empty { display: none; }
   #finish-banner { font-size: 1.4rem; font-weight: 800; color: var(--ok); margin-bottom: 6px; }
 </style>
@@ -126,12 +134,13 @@
         <select id="res"><option value="480">480 px (fast)</option><option value="640" selected>640 px</option><option value="960">960 px (longer range)</option></select></label>
       <label class="check"><input type="checkbox" id="buzz-tags" checked> Buzz straps</label>
       <div class="row"><button class="primary" id="ar-start">Start AR tag test</button></div>
-      <p class="note">Mount the phone sideways for a wider view (turn on auto-rotate first).</p>
+      <p class="note">Mount the phone sideways for a wider view.</p>
     </section>
   </div>
 
   <div id="hud">
     <canvas id="overlay-canvas"></canvas>
+    <div id="hud-frame">
     <div class="hud-panel">
       <div id="finish-banner"></div>
       <div class="hud-status" id="hud-status"></div>
@@ -149,6 +158,7 @@
       <button id="hud-clear">Reset</button>
       <button id="hud-exit">Exit</button>
     </div>
+    </div>
   </div>
 </div>
 
@@ -161,6 +171,7 @@ import { relativeToCamera } from './js/tagmath.js';
 import { tagInfo, FEET } from './js/course.js';
 import { CourseRunner, fmtTime } from './js/runner.js';
 import { keepScreenOn } from './js/wakelock.js';
+import { applyTurn } from './js/upright.js';
 const FINISH = HAPTIC_SETTINGS.finish;
 
 const $ = (id) => document.getElementById(id);
@@ -290,6 +301,10 @@ $('app').addEventListener('beforexrselect', (e) => e.preventDefault());
 
 runner.onCamera = (text) => setCheck('cam', 'ok', text);
 runner.onTick = drawHud;
+// Keep the readout and buttons upright however the phone is mounted (the camera view and
+// tag outlines stay as they are).
+runner.onUiTurn = (turn) => applyTurn($('hud-frame'), turn);
+addEventListener('resize', () => applyTurn($('hud-frame'), runner.uiTurn));
 runner.onMarkers = (list) => { overlayMarkers = list; drawOverlay(); };
 runner.onFinish = (s) => { $('finish-banner').textContent = `Finished ${fmtTime(s)}`; };
 runner.onThumb = (pixels, W, H) => {

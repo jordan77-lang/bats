@@ -44,11 +44,18 @@
     body.in-ar .buttons { margin-top: 10px; }
     body.in-ar button { min-height: 52px; }
   }
+  /* Phone sideways but the page wasn't rotated: #frame is turned upright (js/upright.js),
+     and these mirror the landscape layout inside it (sizes in % of the turned frame). */
+  body.in-ar.sideways .panel { left: auto; width: min(70%, 560px); padding: 10px 14px; }
+  body.in-ar.sideways #timer { font-size: 2.4rem; }
+  body.in-ar.sideways .buttons { margin-top: 10px; }
+  body.in-ar.sideways button { min-height: 52px; }
 </style>
 </head>
 <body>
 <div id="app">
   <h1>Run the maze</h1>
+  <div id="frame">
   <div class="panel">
     <div id="timer">0:00</div>
     <div id="status">Checking…</div>
@@ -59,6 +66,7 @@
       <button id="next" disabled>Next runner</button>
       <button id="clear" disabled>Clear course</button>
     </div>
+  </div>
   </div>
   <div class="notes">
     <p>Straps on, phone volume at max, phone sideways on the chest.</p>
@@ -75,6 +83,7 @@
 import { Haptics } from './js/haptics.js';
 import { CourseRunner, fmtTime } from './js/runner.js';
 import { keepScreenOn } from './js/wakelock.js';
+import { applyTurn } from './js/upright.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -157,6 +166,9 @@ function disarmClear() {
 $('app').addEventListener('beforexrselect', (e) => e.preventDefault());
 
 runner.onTick = showStatus;
+// Keep the controls upright however the phone is mounted.
+runner.onUiTurn = (turn) => applyTurn($('frame'), turn);
+addEventListener('resize', () => applyTurn($('frame'), runner.uiTurn));
 runner.onFinish = (s) => { $('finish-banner').textContent = `Finished ${fmtTime(s)}`; };
 runner.onEnd = () => {
   document.body.classList.remove('in-ar');

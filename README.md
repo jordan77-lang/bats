@@ -34,8 +34,8 @@ Made for GAME 520: Movement and Computing, in the graduate program of the GAME S
 - Two Woojer Strap 3 units
 - Phone 3.5 mm jack (or USB-C → 3.5 mm adapter with DAC) → 3.5 mm-to-2×RCA cable → two RCA-female-to-3.5 mm-male adapters → one strap each
 - Phone chest mount, camera facing out, tilted down 5–10°, mounted **sideways (landscape)**: the AR camera view is
-  cropped to the screen's shape, so landscape sees roughly twice as wide as portrait. Turn on auto-rotate so the
-  on-screen text reads the right way up. WebXR can't zoom or switch to the ultrawide lens; ARCore always uses the main camera.
+  cropped to the screen's shape, so landscape sees roughly twice as wide as portrait. Either way round works: once AR
+  starts, the on-screen controls turn to read upright (`js/upright.js`), with or without auto-rotate. WebXR can't zoom or switch to the ultrawide lens; ARCore always uses the main camera.
 - Mic stands with tags at about the same height as the phone camera. Each tag is a wall of a set width
   centered on its stand, running along the tag's face: 2a–2e = 2 ft, 3a–3e = 3 ft, 5a–5e = 5 ft, 8a–8e = 8 ft, 10a–10e = 10 ft
   (edit the sets in `js/course.js`)
@@ -66,6 +66,7 @@ Made for GAME 520: Movement and Computing, in the graduate program of the GAME S
 - `js/tagmath.js`: tag corners → world position (via the WebXR camera's projection + pose), distance and bearing
 - `js/runner.js`: the AR course engine shared by `run.html` and `test.html`: camera session, tag memory (pinned with WebXR anchors), finish line, driving the straps
 - `js/wakelock.js`: keeps the screen from timing out on `run.html` and `test.html` ([Screen Wake Lock API](https://www.w3.org/TR/screen-wake-lock/))
+- `js/upright.js`: turns the on-screen controls to read upright when the phone is mounted sideways, using the AR pose
 
 No build step. Static files, served by GitHub Pages over HTTPS, which WebXR and camera access require.
 
