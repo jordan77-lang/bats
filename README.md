@@ -3,7 +3,7 @@
 Blindfolded obstacle course with haptic "echolocation". A chest-mounted Android phone (Chrome + WebXR AR)
 reads ArUco tags on mic stands, remembers where each stand is, and drives two Woojer haptic straps
 (left audio channel → left strap, right → right). Near a wall the straps play a tone whose pitch drops as you
-get closer (129 Hz at about 10 ft down to 49 Hz within 3 inches, from the team's Max 9 patch); a parking-sensor
+get closer (129 Hz at about 10 ft down to 49 Hz within 3 inches, from the team's Max 9 patch in [`max/`](max/)); a parking-sensor
 pulse style is also available. Within about 20 ft of the finish a tap-tap beacon points to it;
 within 1.5 ft the straps play "Shave and a haircut... two bits" until a helper taps Next runner or Stop.
 If the warnings can't be trusted (tracking lost or unreliable, tag detection stopped, audio stopped), both straps
@@ -30,8 +30,8 @@ Made for GAME 520: Movement and Computing, in the graduate program of the GAME S
 ## Hardware
 
 - Android phone with Chrome and Google Play Services for AR (iPhone Safari has no WebXR AR)
-- Two Woojer Strap 3 units
-- Phone 3.5 mm jack (or USB-C → 3.5 mm adapter with DAC) → 3.5 mm-to-2×RCA cable → two RCA-female-to-3.5 mm-male adapters → one strap each
+- Two Woojer Strap 4 units
+- Phone 3.5 mm jack (or USB-C → 3.5 mm adapter with DAC) → 3.5 mm-to-2×RCA cable → two RCA-female-to-3.5 mm-male adapters → each strap's analog audio-in port (not its headphone jack)
 - Phone chest mount, camera facing out, tilted down 5–10°, mounted **sideways (landscape)**: the AR camera view is
   cropped to the screen's shape, so landscape sees roughly twice as wide as portrait. Either way round works: once AR
   starts, the on-screen controls turn to read upright (`js/upright.js`), with or without auto-rotate. WebXR can't zoom or switch to the ultrawide lens; ARCore always uses the main camera.
@@ -53,12 +53,46 @@ Made for GAME 520: Movement and Computing, in the graduate program of the GAME S
    without tapping **Stop**: Stop ends the camera session and the map with it.
 7. **Clear course** (two taps) forgets the map; use it only after moving stands.
 
+## The wall tone: from Max patch to JavaScript
+
+The team designed the wall feel in Max 9 first: [`max/BatsHaptics/`](max/BatsHaptics/) (open `BatsHaptics.maxproj`).
+This is an overview. For a more in-depth explanation of the Max patch, see the Max README: [`max/README.md`](max/README.md).
+
+```
+slider (49–129) → [$1 20( → line~ → cycle~ → ezdac~ (both straps)
+                                       ↑ phase
+                                  cycle~ 0.8
+```
+
+- **Slider, 49–129 Hz:** stands in for distance to the wall. 129 Hz is far away; the pitch drops as you get
+  closer and bottoms out at 49 Hz within 3 inches. Lower pitch also shakes a Woojer strap harder, so a close wall
+  feels deeper and stronger.
+- **`[$1 20(` → `line~`:** each new pitch glides in over 20 ms instead of jumping.
+- **`cycle~`:** the sine tone sent to the straps.
+- **`cycle~ 0.8` into the phase inlet:** a slow 0.8 Hz wobble (about ±5 Hz) so a steady tone keeps feeling alive.
+
+`js/haptics.js` rebuilds this with the Web Audio API (the default `obstacle.style: 'tone'`):
+
+| Max | JavaScript |
+|---|---|
+| Slider moved by hand | `obstacleTone()` turns the real distance into a pitch: 129 Hz at `warnDistance` (3 m ≈ 10 ft; the patch has no distance input, so this was our choice), falling in a straight line to 49 Hz at 3 inches |
+| `[$1 20(` → `line~` | `osc.frequency.setTargetAtTime()`, about 95% of the way there after 20 ms |
+| `cycle~` | a sine `OscillatorNode` |
+| `cycle~ 0.8` → phase | Web Audio has no phase inlet, so a 0.8 Hz oscillator through a gain of 5 shifts the frequency instead, which feels the same: a ±1-cycle phase swing at 0.8 Hz ≈ ±5 Hz |
+| `ezdac~` (same tone on both sides) | one tone per strap through a `ChannelMergerNode`, so each side follows its own nearest wall and a wall on your right is felt on the right |
+
+Around the tone, the app adds what the patch didn't need: real distances from the tags, left/right direction,
+silence when no wall is in range, and the STOP alarm, finish beacon and finish tune. The settings are in
+`HAPTIC_SETTINGS.obstacle.tone`. The Max README ([`max/README.md`](max/README.md)) goes through the patch object by
+object, with the patch's own notes and the math behind the wobble.
+
 ## Code
 
 - `js/haptics.js`: **all haptic tuning lives in `HAPTIC_SETTINGS` at the top**, with comments on what each value does:
   obstacle warnings (`obstacle.style`: `'tone'` from the Max patch, or `'pulse'`), path-clear heartbeat, tracking-lost alarm, and the finish line (which tag ID it is, the guiding beacon, the celebration).
   The distances are `obstacle.warnDistance` (walls ahead, 3 m ≈ 10 ft), `obstacle.sideWarnDistance` (walls beside, also 3 m),
   `finish.beacon.range` (6 m ≈ 20 ft) and `finish.reachDistance` (1.5 ft). If you change them, update `runner-quick-guide.pdf` to match.
+- `max/BatsHaptics/`: the team's Max 9 patch that the obstacle tone comes from. [`max/README.md`](max/README.md) explains what it does and how it was ported to `js/haptics.js`
 - `js/course.js`: what each tag means (wall sets by width, IDs), wall geometry helpers, AR drawing heights
 - `js/arwalls.js`: draws remembered walls, posts and the finish into the AR camera view (for sighted helpers)
 - `js/aruco-worker.js`: ArUco detection in a Web Worker ([js-aruco2](https://github.com/damianofalcioni/js-aruco2), MIP 36h12 dictionary)
@@ -95,4 +129,4 @@ The code was written for this project, following these specs, articles and metho
   "Generation of fiducial marker dictionaries using Mixed Integer Linear Programming", *Pattern Recognition* 51 (2016)
 - Homography (DLT): Hartley & Zisserman, *Multiple View Geometry in Computer Vision*, 2nd ed. (2004), ch. 4
 - Tag orientation from a homography: Z. Zhang, "A flexible new technique for camera calibration", *IEEE TPAMI* 22(11), 2000
-- [Woojer Strap 3 manual](https://www.woojer.com/pages/strap-3-manual) (wiring and volume)
+- [Woojer Strap 4 manual](https://www.woojer.com/pages/strap-4-manual) (wiring and volume)

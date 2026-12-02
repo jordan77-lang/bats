@@ -9,7 +9,7 @@
 //  - Left/right routing with ChannelMergerNode, envelopes with setTargetAtTime():
 //    W3C Web Audio API, https://www.w3.org/TR/webaudio/ and MDN Web Audio API docs,
 //    https://developer.mozilla.org/en-US/docs/Web/API/Web_Audio_API
-//  - Strap wiring and volume advice: Woojer Strap 3 manual, https://www.woojer.com/pages/strap-3-manual
+//  - Strap wiring and volume advice: Woojer Strap 4 manual, https://www.woojer.com/pages/strap-4-manual
 //  - Faster pulses as you get closer: modeled on car parking-sensor behavior (concept only).
 //  - Obstacle TONE (the default style): ported from the team's Max 9 patch "BatsHaptics"
 //    (slider 49–129 → [$1 20( → line~ → cycle~, with cycle~ 0.8 into its phase inlet).
